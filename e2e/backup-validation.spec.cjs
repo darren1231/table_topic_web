@@ -46,7 +46,7 @@ for (const key of ['tableTopicsPractice.v1', 'tableTopicsAIProjects.v1', 'tableT
     await expect(page.locator('#toast')).toContainText('Original data restored; memory unchanged.');
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(previous);
     await expect(page.locator('#backupDialog')).toBeVisible();
-    await page.evaluate(() => persist());
+    await page.evaluate(() => practiceRepository.legacy.withDraft(() => {}));
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(previous);
   });
 }
@@ -83,7 +83,7 @@ for (const failure of ['rejection', 'timeout']) {
     if (failure === 'timeout') await page.clock.runFor(16000);
     await expect(page.locator('#importCommitStatus')).toContainText('Imported locally; cloud sync is pending.');
     await expect(page.locator('#retryImportSyncButton')).toBeEnabled();
-    await page.evaluate(() => persist());
+    await page.evaluate(() => practiceRepository.legacy.withDraft(draft => { draft.history[0].answer += ' More.'; }));
     await page.clock.runFor(1000);
     expect(writes().length).toBeGreaterThan(0);
     for (const call of writes()) expect(JSON.parse(call.body).payload.history[0].topic).toBe('Legacy');

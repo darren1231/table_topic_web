@@ -117,6 +117,9 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   // Exercise hidden BYOK renderers without changing the production feature flag.
   b.run(enableByok ? source.replace('const ENABLE_BYOK = false;', 'const ENABLE_BYOK = true;') : source, { filename: path.join(publicDir, 'app.js') });
   b.run('ensureDataSchema(); initSystemAi();');
+  const run = b.run;
+  b.run = (source, options) => run(`{ const saved = practiceRepository.getReadOnlySnapshot(); ${source}\n}`, options);
+  b.mutate = source => run(`practiceRepository.legacy.withDraft(saved => { ${source}\n });`);
   b.setUser = value => { user = value; b.window.dispatchEvent({ type: 'tabletopics:auth' }); };
   return b;
 }

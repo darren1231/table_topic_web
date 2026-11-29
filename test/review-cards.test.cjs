@@ -171,7 +171,7 @@ function reviewApp(data = cards) {
   const b = app({ signedIn: false, now, createElement: dom.createElement });
   const query = b.context.document.querySelector;
   b.context.document.querySelector = selector => dom.ids.get(selector) || query(selector);
-  b.run(`saved.reviewCards = ${JSON.stringify(data)}; saved.reviewEvents = [];`);
+  b.mutate(`saved.reviewCards = ${JSON.stringify(data)}; saved.reviewEvents = [];`);
   const writes = [];
   b.window.tableTopicsCloud.scheduleSync = data => writes.push(JSON.parse(JSON.stringify(data)));
   return { ...b, writes, saved: () => JSON.parse(b.run('JSON.stringify(saved)')) };

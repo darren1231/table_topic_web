@@ -1,49 +1,42 @@
-# Practice repository：PR3 接線與相容入口
+# Practice repository：簡化後的讀寫界線
 
-## 已完成的界線
+## 公開入口
 
-- `PracticeRepository.create` 在 closure 持有唯一 root；`getSnapshot()` 回傳 JSON 隔離副本。
-- `addHistory`、`clearHistory`、`addReviewCard`、`appendUsage` 是新程式使用的領域動作。
-- 領域動作以完整候選 root 提交；本機寫入失敗維持舊 root，不排程雲端。成功後才發布並排程隔離快照。
-- 排程若拋錯，不撤銷已完成的本機提交；雲端實際失敗仍由既有同步 UI 處理。
-- 新領域 API 不提供任意 setter、`save()`、subscribe；不新增全域資料容器。舊寫入只經下述相容入口。
-- `initialize()` 寫入啟動正規化結果；失敗回傳 false，資料保護封鎖期間不寫入。
-- 啟動時 recovery 保留損壞原文，但用 `persistFallback: false` 將 practice 預設值的寫入交給 repository。
-- 匯入透過 `replaceFromImport(practice, commitOtherKeys)` 提交；callback 為同步的 AI／語言／lease 提交流程。
-- 任一本機 key 失敗時，各擁有者還原自己寫過的 key；全部成功才發布 practice root。還原失敗會顯示可恢復警告。
-- 雲端透過 `attachRepository` 接線；遠端還原經 `restoreRemote` 驗證、寫入、發布，不將還原結果排程上傳。
-- 替換 root 後，舊紀錄 handle 失效，避免晚到的舊寫入復活被替換的資料；保留既有雲端 reload 行為。
-- 這仍沿用整份雲端覆蓋；多裝置合併與帳號隔離不屬於 PR3。
+- 唯一已發布 root 留在 factory closure；發布前 deep-freeze 整棵資料，外部拿不到未凍結的原始 root。
+- getSnapshot() 維持 JSON 隔離副本的契約，副本可修改，不影響內部。
+- getReadOnlySnapshot() 是另外命名的普通唯讀物件入口；同一版本回傳相同的 deep-frozen root，沒有深層 Proxy。
+- 畫面及備份在函式入口取得唯讀快照，再直接存取普通欄位／陣列；跨 helper 取得同一已發布版本不會重新複製資料。
+- addHistory、clearHistory、addReviewCard、appendUsage 是新程式使用的領域動作。
+- 本機寫入成功後才發布，然後傳一份凍結的唯讀資料給同步排程；cloud 在真的排程時保留自己的佇列副本。
+- 已發布 JSON 字串僅作為同步更新的不可變序列化快取；用於 getSnapshot 副本與略過無變更提交，不是第二份可變資料。
+- 不新增 subscribe、框架、建置工具或全域資料容器。
 
-## 暫時的相容入口
+## 替換與恢復
 
-- `repository.legacy` 是轉接到當前 root 的 Proxy；app.js 的 `const saved` 只綁定這個 facade，沒有資料副本。
-- 讀取會跟隨最新 root；紀錄以唯一 id 定位，重複 id 的舊資料依原陣列位置定位。
-- `legacy.data` 是固定 facade；property set／delete 與陣列 push／splice 等操作只建立 repository 內部的候選草稿。
-- 已提交 root 始終是唯一權威資料；`getSnapshot()` 不發布未提交草稿，外部也拿不到草稿的可變參照。
-- `persist()` 只連接 `legacy.commit()`；本機成功才一次發布多欄修改，失敗丟棄候選草稿並保留舊 root。
-- 領域動作以目前候選草稿為基底，成功時一併提交，避免舊流程與新動作交錯時遺失修改；失敗不發布。
-- 每次成功提交只排程一份隔離快照；連續提交仍沿用既有雲端 debounce。
-- 新功能不得使用 `saved`／`legacy`／`persist()`。後續逐個移除舊修改方式及提交邊界，改為領域動作。
-- 此 facade 是為了保留既有巢狀寫法而設的過渡入口，不是新功能的通用可變資料 API。
+- initialize 寫入啟動正規化結果；失敗回傳 false，資料保護封鎖期間不寫入。
+- recovery 保留原始損壞文字，practice 使用 persistFallback: false，預設值由 repository 提交。
+- 匯入仍經 replaceFromImport，全部本機 key 成功才發布；部分失敗由各資料擁有者還原。
+- cloud 還原經 restoreRemote，不回傳上傳；保留既有 reload 行為。
+- getGeneration 只在匯入／遠端替換成功時增加；一般用量或 history 提交不讓同一次 AI 請求失效。
+- 舊唯讀快照仍可讀，寫入流程不得把它當成目前資料；跨 await 的舊結果防護在下一段提交補齊。
+- 既有整份雲端覆蓋及帳號隔離議題另案處理。
 
-## 後續遷移清單：仍經相容入口的函式
+## 剩餘相容入口
 
-以下列出讀取者及寫入者；只列範圍，不要求本 PR 一次改完。
+- 僅保留 legacy.withDraft(callback)：同步取得 repository 擁有的候選副本，callback 結束後一次本機提交。
+- callback 不可為 async、回傳 thenable 或呼叫巢狀資料動作；違反時不發布、不排程。
+- callback 外取得的是已凍結的唯讀資料；callback 回傳資料另行隔離，保留的 draft 在提交後也不能修改 root。
+- 已移除 legacy.data、legacy.commit、全域 saved 及 persist()。新功能不使用 legacy.withDraft，逐項改為領域動作。
+- 確認／驗證失敗且資料未變時，不寫入也不排程；儲存失敗維持舊 root。
 
-- 備份／統計讀取：`buildBackup`、`updateBackupSummary`、`updateStats`、`renderHistory`、`calculateStreaks`。
-- 圖表／日曆讀取：`trendEntries`、`filteredHistory`、`openDayDetail`。
-- 報告／用量讀取：`renderSystemUsageDashboard`、`filteredApiUsage`、`renderApiUsageDashboard`、`renderCoachReport`、`openHistoryDetail`。
-- BYOK 用量寫入：`recordApiUsage`；設定事件中的清除用量：`initSettings`。
-- 練習卡寫入：`toggleReviewCard`、`toggleGrammarReviewCard`。
-- 複習／卡片庫讀取：`dueCards`、`updateReviewBadge`、`renderReviewPage`、`filteredLibraryCards`。
-- 複習／卡片庫讀取：`cardReviewTimeline`、`renderLibraryCard`、`openLibraryEditor`。
-- 複習／卡片庫寫入：`rateReview`、`bindLibraryActions`、`trashReviewCards`、`restoreReviewCards`。
-- 複習／卡片庫寫入：`permanentlyDeleteCards`、`saveLibraryEditor`、`bulkSetStatus`、`bulkSetDueDate`。
-- 講稿讀取：`currentScript`、`filteredScripts`、`openScript`、`renderScriptComparison`。
-- 講稿寫入：`newScript`、`ensureScriptWorkspace`、`saveScriptBrief`、`addScriptParagraph`、`bindScriptParagraphActions`。
-- 講稿寫入：`analyzeScriptParagraph`、`applyScriptSuggestion`、`restoreScriptVersion`、`toggleScriptReviewCard`。
-- 講稿寫入：`runFullScriptReview`、`setScriptStatus`、`deleteScriptPermanently`、`transcribeScriptParagraph`。
+### 明列的舊寫入者（後續逐項移除 withDraft）
 
-`analyzeAnswer` 的新增 history、清除 history 按鈕、`recordSystemUsage` 已改用領域動作。
-舊讀取者持有 facade，不持有第二份 practice；由 `currentScript` 等取得的紀錄 handle 亦不直接暴露內部物件。
+- BYOK 用量：recordApiUsage；清除用量事件：initSettings。
+- 練習卡：toggleReviewCard、toggleGrammarReviewCard。
+- 複習／卡片庫：rateReview、bindLibraryActions、trashReviewCards、restoreReviewCards。
+- 複習／卡片庫：permanentlyDeleteCards、saveLibraryEditor、bulkSetStatus、bulkSetDueDate。
+- 講稿：newScript、ensureScriptWorkspace、saveScriptBrief、addScriptParagraph、bindScriptParagraphActions。
+- 講稿：analyzeScriptParagraph、applyScriptSuggestion、restoreScriptVersion、toggleScriptReviewCard。
+- 講稿：runFullScriptReview、setScriptStatus、deleteScriptPermanently、transcribeScriptParagraph。
+
+其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。

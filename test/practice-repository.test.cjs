@@ -42,43 +42,15 @@ test('write failure retains the published root and never schedules synchronizati
 test('snapshots and synchronization arguments cannot mutate the repository', () => {
   const f = fixture(); f.repository.addHistory({ id: 'h' });
   f.repository.getSnapshot().history[0].id = 'outside';
-  f.syncs[0].history.length = 0;
+  assert.equal(Reflect.set(f.syncs[0].history, 'length', 0), false);
   assert.equal(f.repository.getSnapshot().history[0].id, 'h');
 });
 
-test('legacy facade and domain actions see the same current root and roll back failed legacy writes', () => {
-  const f = fixture(), legacy = f.repository.legacy.data;
-  legacy.reviewCards.push({ id: 'legacy', before: 'a', after: 'b' });
-  f.repository.addHistory({ id: 'domain' });
-  assert.equal(legacy.history[0].id, 'domain');
-  assert.equal(f.repository.getSnapshot().reviewCards[0].id, 'legacy');
-  f.fail(true);
-  legacy.reviewCards[0].after = 'failed';
-  assert.throws(() => f.repository.legacy.commit(), /quota/);
-  assert.equal(legacy.reviewCards[0].after, 'b');
-});
 
-test('legacy array mutation is one commit; retained record references follow moves within the same root', () => {
-  const f = fixture({ history: [], scripts: [{ id: 'a' }, { id: 'b' }] });
-  const scripts = f.repository.legacy.data.scripts, first = scripts[0];
-  scripts.reverse(); first.title = 'A title'; f.repository.legacy.commit();
-  assert.equal(scripts[1].title, 'A title');
-  assert.equal(f.syncs.length, 1);
-  [scripts[0], scripts[1]] = [scripts[1], scripts[0]]; f.repository.legacy.commit();
-  assert.deepEqual(f.repository.getSnapshot().scripts.map(item => item.id), ['a', 'b']);
-  assert.deepEqual(scripts.slice().map(item => item.id), ['a', 'b']);
-  assert.equal(scripts.filter(item => item.id === 'b').length, 1);
-});
 
-test('legacy duplicate IDs use positions, and positional handles expire after a root replacement', () => {
-  const f = fixture({ history: [], scripts: [{ id: 'duplicate', title: 'One' }, { id: 'duplicate', title: 'Two' }] });
-  f.repository.legacy.data.scripts[1].title = 'Second'; f.repository.legacy.commit();
-  assert.equal(f.repository.getSnapshot().scripts[0].title, 'One');
-  assert.equal(f.repository.getSnapshot().scripts[1].title, 'Second');
-  const old = f.repository.legacy.data.scripts[1];
-  f.repository.restoreRemote({ history: [], scripts: [{ id: 'new' }, { id: 'other' }] });
-  assert.throws(() => old.title = 'Late', /Stale/);
-});
+
+
+
 
 const card = overrides => ({ id: 'translation', sourceType: 'translation', language: 'en-US', before: 'café', after: 'Coffee',
   translationStyle: 'formal', dueAt: '2026-11-29T00:00:00Z', status: 'active', ...overrides });
@@ -106,30 +78,9 @@ test('trashed duplicate is returned without adding or silently restoring it', ()
   assert.equal(f.syncs.length, 1);
 });
 
-test('a domain card action commits a staged legacy match once instead of duplicating or losing it', () => {
-  const f = fixture();
-  f.repository.legacy.data.reviewCards.push(card());
-  assert.equal(f.repository.getSnapshot().reviewCards.length, 0);
-  const result = f.repository.addReviewCard(card({ id: 'other' }));
-  assert.equal(result.status, 'duplicate');
-  assert.equal(f.repository.getSnapshot().reviewCards.length, 1);
-  assert.equal(f.syncs.length, 1);
-});
 
-test('legacy multi-field edits remain unpublished until one commit and roll back as a unit', () => {
-  const f = fixture({ history: [], scripts: [{ id: 'a', title: 'Original' }, { id: 'b', title: 'Other' }] });
-  const before = f.repository.getSnapshot(), scripts = f.repository.legacy.data.scripts;
-  [scripts[0], scripts[1]] = [scripts[1], scripts[0]];
-  scripts[0].title = 'Staged';
-  assert.deepEqual(f.repository.getSnapshot(), before);
-  assert.equal(f.syncs.length, 0);
-  f.fail(true);
-  assert.throws(() => f.repository.legacy.commit(), /quota/);
-  assert.deepEqual(f.repository.getSnapshot(), before);
-  assert.equal(scripts[0].id, 'a');
-  assert.equal(scripts[0].title, 'Original');
-  assert.equal(f.syncs.length, 0);
-});
+
+
 
 test('usage appends newest first, isolates arguments and preserves other collections', () => {
   const f = fixture(), usage = { id: 'u', kind: 'agent', status: 'success', inputTokens: 5 };
@@ -154,8 +105,44 @@ test('invalid card and usage never write; storage failure does not publish eithe
 
 module.exports = { fixture };
 
+test('ordinary readonly snapshots are deep frozen, fresh after commits, and getSnapshot stays isolated', () => {
+  const f = fixture(), old = f.repository.getReadOnlySnapshot();
+  assert.equal(Object.isFrozen(old), true);
+  assert.equal(Object.isFrozen(old.scripts[0].paragraphs), true);
+  assert.equal(Reflect.set(old.scripts[0], 'title', 'Outside'), false);
+  f.repository.addHistory({ id: 'new' });
+  assert.equal(old.history.length, 0);
+  assert.equal(f.repository.getReadOnlySnapshot().history[0].id, 'new');
+  const copy = f.repository.getSnapshot(); copy.history.length = 0;
+  assert.equal(f.repository.getReadOnlySnapshot().history.length, 1);
+});
+
+test('legacy draft edits are synchronous, atomic and cannot escape into the published root', () => {
+  const f = fixture(); let retained;
+  f.repository.legacy.withDraft(draft => {
+    retained = draft;
+    draft.scripts[0].title = 'Saved'; draft.reviewCards.push({ id: 'card' });
+    assert.equal(f.repository.getSnapshot().scripts[0].title, undefined);
+  });
+  assert.equal(f.syncs.length, 1);
+  assert.equal(Reflect.set(retained.scripts[0], 'title', 'Late'), false);
+  assert.equal(f.repository.getSnapshot().scripts[0].title, 'Saved');
+  f.fail(true);
+  assert.throws(() => f.repository.legacy.withDraft(draft => { draft.scripts.length = 0; }), /quota/);
+  assert.equal(f.repository.getSnapshot().scripts.length, 1);
+  assert.equal(f.syncs.length, 1);
+});
+
+test('legacy rejects async and thenable callbacks without publishing or scheduling', () => {
+  const f = fixture();
+  assert.throws(() => f.repository.legacy.withDraft(async draft => { draft.history.push({ id: 'bad' }); }), /synchronous/);
+  assert.throws(() => f.repository.legacy.withDraft(draft => { draft.history.push({ id: 'bad' }); return Promise.resolve(); }), /synchronous/);
+  assert.equal(f.repository.getSnapshot().history.length, 0);
+  assert.equal(f.syncs.length, 0);
+});
+
 test('import publishes only after other keys commit, restores storage on failure and invalidates old record handles', () => {
-  const f = fixture(), oldRaw = f.raw(), oldHandle = f.repository.legacy.data.scripts[0];
+  const f = fixture(), oldRaw = f.raw(), oldHandle = f.repository.getSnapshot().scripts[0];
   assert.throws(() => f.repository.replaceFromImport({ history: [{ id: 'new' }] }, () => {
     assert.equal(f.repository.getSnapshot().scripts[0].id, 's');
     throw new Error('AI settings quota');
@@ -163,9 +150,10 @@ test('import publishes only after other keys commit, restores storage on failure
   assert.equal(f.raw(), oldRaw);
   assert.equal(f.repository.getSnapshot().scripts[0].id, 's');
   f.repository.replaceFromImport({ history: [{ id: 'new' }] }, () => {});
-  assert.equal(f.repository.legacy.data.history[0].id, 'new');
+  assert.equal(f.repository.getSnapshot().history[0].id, 'new');
   assert.equal(f.syncs.length, 0);
-  assert.throws(() => oldHandle.title = 'late edit', /Stale/);
+  oldHandle.title = 'late edit';
+  assert.equal(f.repository.getSnapshot().scripts.length, 0);
 });
 
 test('remote restore validates before writing, publishes its new root and does not upload it back', () => {
@@ -179,6 +167,6 @@ test('remote restore validates before writing, publishes its new root and does n
   f.fail(false);
   f.repository.restoreRemote({ history: [{ id: 'remote' }] });
   assert.equal(f.repository.getSnapshot().history[0].id, 'remote');
-  assert.equal(f.repository.legacy.data.history[0].id, 'remote');
+  assert.equal(f.repository.getReadOnlySnapshot().history[0].id, 'remote');
   assert.equal(f.syncs.length, 0);
 });
