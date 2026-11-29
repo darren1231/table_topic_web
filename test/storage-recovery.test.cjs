@@ -5,10 +5,32 @@ const data = require('../public/practice-data.js');
 function environment(entries = []) {
   const values = new Map(entries);
   const storage = { get length() { return values.size; }, key: index => [...values.keys()][index],
-    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
   const recovery = require('../public/storage-recovery.js').create({ storage, now: () => 123 });
   return { values, storage, recovery };
 }
+
+test('practice recovery preserves the raw input and lets the repository alone commit startup defaults', () => {
+  const { recovery, values } = environment([['practice', '{broken']]);
+  const repository = require('../public/practice-repository.js').create({
+    load: () => recovery.read('practice', { validate: data.validateStartupPractice,
+      fallback: () => ({ history: [] }), persistFallback: false }),
+    write: raw => recovery.write('practice', raw),
+  });
+  assert.equal(values.get('practice'), '{broken');
+  assert.equal(values.get('practice.corrupt.123'), '{broken');
+  assert.deepEqual(repository.getSnapshot().history, []);
+  assert.equal(repository.initialize(), true);
+  assert.deepEqual(JSON.parse(values.get('practice')), repository.getSnapshot());
+});
+
+test('recovery rollback restores the previous raw value or removes a previously absent key', () => {
+  const { recovery, values } = environment([['practice', 'new']]);
+  recovery.restore('practice', 'old');
+  assert.equal(values.get('practice'), 'old');
+  recovery.restore('practice', null);
+  assert.equal(values.has('practice'), false);
+});
 
 for (const [name, raw, validate, fallback] of [
   ['practice JSON', '{broken', value => data.validatePractice(value), { history: [] }],

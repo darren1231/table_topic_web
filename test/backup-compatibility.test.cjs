@@ -16,7 +16,7 @@ for (const fixture of fixtures) {
     assert.equal(metrics.improvements[0].detail, typeof fixture.metrics.improvements[0] === 'string' ? fixture.metrics.improvements[0] : fixture.metrics.improvements[0].detail);
     const b = app({ signedIn: false }); b.context.imported = result.payload.data.practice;
     b.nodes.set('#historyCoachReport', new Element());
-    assert.doesNotThrow(() => b.run('saved=imported; ensureDataSchema(); openHistoryDetail(0);'));
+    assert.doesNotThrow(() => b.run('practiceRepository.restoreRemote(imported); openHistoryDetail(0);'));
     assert.equal(result.payload.data.practice.history.length, 1);
     assert.equal(input.history[0].score, '72');
     assert.equal(result.payload.data.practice.history[0]._displayOriginals.score, '72');
@@ -60,10 +60,16 @@ test('actual app generation paths produce a backup that can be restored', async 
   };
   b.context.requestAnimationFrame = () => {};
   b.context.scriptButton = new Element('button');
-  await b.run(`state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
-    $('#transcript').value='I agree because gardens help people. Finally, they bring us together.'; analyzeAnswer();`);
-  b.run(`toggleReviewCard(saved.history[0].metrics,0,{checked:true}); rateReview(saved.reviewCards[0],'good');
-    state.scriptSearch=''; state.scriptStatus='active'; newScript(); currentScript().paragraphs[0].text='I am agree with this plan.';`);
+  await b.run(`\
+state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
+    $('#transcript').value='I agree because gardens help people. Finally, they bring us together.'; analyzeAnswer();\
+`);
+  b.run(`\
+toggleReviewCard(saved.history[0].metrics,0,{checked:true}); rateReview(practiceRepository.getReadOnlySnapshot().reviewCards[0],'g\
+ood');
+    state.scriptSearch=''; state.scriptStatus='active'; newScript(); practiceRepository.legacy.withDraft(saved=>{saved.scripts[0].\
+paragraphs[0].text='I am agree with this plan.';});\
+`);
   await b.run('analyzeScriptParagraph(currentScript().paragraphs[0].id,scriptButton);');
   await b.run('runFullScriptReview();');
   b.run(`recordApiUsage({id:'test',name:'Test',provider:'openai',model:'test'},
@@ -73,7 +79,7 @@ test('actual app generation paths produce a backup that can be restored', async 
   assert.equal(original.reviewEvents.length, 1);
   assert.equal(original.scripts[0].paragraphs[0].analyses.length, 1);
   assert.equal(original.apiUsage.length, 1);
-  const restored = data.parseBackup(b.run('JSON.stringify(buildBackup())'));
+  const restored = data.requireBackup(b.run('JSON.stringify(buildBackup())'));
   assert.ok(restored);
   assert.deepEqual(restored.payload.data.practice, original);
   // Startup is a repair path, not a strict import of a foreign document.

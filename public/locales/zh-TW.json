@@ -15,6 +15,7 @@
     "習慣"
   ],
   "messages": {
+    "practice.resultDiscarded": "資料已更新，這次結果未保存，請重新操作。",
     "backup.import.localFailed": "本機匯入失敗，已還原原資料；記憶體未變更。",
     "backup.import.rollbackFailed": "本機匯入失敗，部分儲存無法還原。請保留此頁並匯出原資料，勿重新整理。",
     "backup.import.pending": "本機已匯入，雲端尚未同步。可重試；逾時可能已寫入遠端，並未回滾雲端。",

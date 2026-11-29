@@ -46,7 +46,7 @@ for (const key of ['tableTopicsPractice.v1', 'tableTopicsAIProjects.v1', 'tableT
     await expect(page.locator('#toast')).toContainText('Original data restored; memory unchanged.');
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(previous);
     await expect(page.locator('#backupDialog')).toBeVisible();
-    await page.evaluate(() => persist());
+    await page.evaluate(() => practiceRepository.legacy.withDraft(() => {}));
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(previous);
   });
 }
@@ -83,7 +83,7 @@ for (const failure of ['rejection', 'timeout']) {
     if (failure === 'timeout') await page.clock.runFor(16000);
     await expect(page.locator('#importCommitStatus')).toContainText('Imported locally; cloud sync is pending.');
     await expect(page.locator('#retryImportSyncButton')).toBeEnabled();
-    await page.evaluate(() => persist());
+    await page.evaluate(() => practiceRepository.legacy.withDraft(draft => { draft.history[0].answer += ' More.'; }));
     await page.clock.runFor(1000);
     expect(writes().length).toBeGreaterThan(0);
     for (const call of writes()) expect(JSON.parse(call.body).payload.history[0].topic).toBe('Legacy');
@@ -134,6 +134,7 @@ test('legacy backup restores and reexports translation metadata and manuscript d
   await expect(page.locator('#dueReviewCount')).toHaveText('1');
   await expect(page.locator('#historyList .history-item')).toHaveCount(1);
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('tableTopicsPractice.v1')));
+  expect(await page.evaluate(() => practiceRepository.getSnapshot())).toEqual(restored);
   expect(restored.reviewCards[0]).toMatchObject(card);
   expect(restored.scripts[0].paragraphs[0]).toMatchObject({ text: 'Draft', versions: [], analyses: [] });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tableTopicsAIProjects.v1')).activeId)).toBe('builtin');

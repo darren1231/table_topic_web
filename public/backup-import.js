@@ -4,7 +4,7 @@
 })(globalThis, function () {
   function create({ document, storage, readBackup, getCloud, keys, supportsLanguage, confirm, toast, schedule, t, ui,
     onCommit, refresh = () => {}, preparePractice = value => value, getLanguage = () => 'zh-TW',
-    prepareAiSettings = value => value, authEvents, cancel = clearTimeout, timeoutMs = 15000 }) {
+    prepareAiSettings = value => value, authEvents, repository, cancel = clearTimeout, timeoutMs = 15000 }) {
     let busy = false, pending = false, initialized = false, messageKey = '', revision = 0;
     let stopWait = null;
     let owner = null;
@@ -33,14 +33,16 @@
       render();
     }
     function commitLocal(data, complete) {
-      const writes = [[keys.practice, JSON.stringify(data.practice)], [keys.ai, JSON.stringify(data.aiSettings)]];
+      const writes = [[keys.ai, JSON.stringify(data.aiSettings)]];
       if (supportsLanguage(data.language)) writes.push([keys.language, data.language]);
       const before = writes.map(([key]) => [key, storage.getItem(key)]), written = [];
       try {
-        for (const [key, raw] of writes) { storage.setItem(key, raw); written.push(key); }
-        complete();
-      } catch {
-        let restored = true;
+        return repository.replaceFromImport(data.practice, () => {
+          for (const [key, raw] of writes) { storage.setItem(key, raw); written.push(key); }
+          complete();
+        });
+      } catch (error) {
+        let restored = error.messageKey !== 'backup.import.rollbackFailed';
         for (const [key, raw] of before.reverse()) {
           if (!written.includes(key)) continue;
           try { if (raw === null) storage.removeItem(key); else storage.setItem(key, raw); } catch { restored = false; }
@@ -93,7 +95,7 @@
           language: supportsLanguage(payload.data.language) ? payload.data.language : getLanguage() };
         const cloud = getCloud();
         lease = cloud?.beginImport?.();
-        commitLocal(data, () => lease?.commit());
+        data.practice = commitLocal(data, () => lease?.commit());
         onCommit(data); // Synchronous bindings only: storage has committed before memory can change.
         lease = null;
         pending = Boolean(cloud?.isEnabled?.());

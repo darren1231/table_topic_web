@@ -258,7 +258,8 @@ test('backup parsing rejects manuscript records that would fail when edited or r
 
 test('app schema and backup adapters use current state and keep persistence outside the data module', () => {
   const b = app({ signedIn: false, now });
-  b.run("saved={history:[]}; aiSettings={activeId:'current',projects:[{id:'current',apiKey:'current-placeholder'}]}; state.language='ja-JP';");
+  b.run("practiceRepository.restoreRemote({history:[]});");
+  b.run("aiSettings={activeId:'current',projects:[{id:'current',apiKey:'current-placeholder'}]}; state.language='ja-JP';");
   const writes = [];
   b.window.tableTopicsCloud.scheduleSync = data => writes.push(plain(data));
   b.run('ensureDataSchema();');
@@ -345,8 +346,9 @@ test('F05 cloud failure keeps committed memory and storage aligned; later persis
   await b.import(JSON.stringify(payload));
   const committed = JSON.parse(b.storage.get('tableTopicsPractice.v1'));
   assert.deepEqual(plain(b.run('saved')), committed);
-  b.run('persist()');
-  assert.deepEqual(JSON.parse(b.storage.get('tableTopicsPractice.v1')), committed);
+  b.run("practiceRepository.addHistory({id:'after-import'});");
+  assert.deepEqual(JSON.parse(b.storage.get('tableTopicsPractice.v1')), plain(b.run('practiceRepository.getSnapshot()')));
+  assert.deepEqual(plain(b.run('saved.history.map(item=>item.id)')), ['after-import', 'imported-practice']);
   assert.equal(b.timers.some(timer => timer.delay === 700), false);
   assert.ok(b.get('#toast').textContent.includes('Imported locally; cloud sync is pending.'));
 });

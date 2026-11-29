@@ -36,39 +36,50 @@ function fixture(enableByok = false, storageEntries) {
 
 test('history, detail and day views encode stored fields and format only finite scores', async () => {
   const b = fixture();
-  b.run('saved.history=[{id:payload,topic:payload,question:payload,answer:payload,date:payload,score:payload,metrics:{structure:payload,detail:"Infinity",fluency:payload,_rawResponse:payload}}]; renderHistory(); openHistoryDetail(0);');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{id:payload,topic:payload,question:payload,answer:payload,date:payloa\
+d,score:payload,metrics:{structure:payload,detail:\"Infinity\",fluency:payload,_rawResponse:payload}}];}); renderHistory(); openHi\
+storyDetail(0);");
   await safeHtml(b.get('#historyList').innerHTML);
   await safeHtml(b.get('#historyDetailContent').innerHTML);
   await safeHtml(b.get('#historyCoachReport').innerHTML);
-  b.run(`saved.history[0].date='2026-11-10'; openDayDetail('2026-11-10',document.createElement('button'));`);
+  b.run(`practiceRepository.legacy.withDraft(saved => {saved.history[0].date='2026-11-10';}); openDayDetail('2026-11-10',document.createElement('button'));`);
   await safeHtml(b.get('#dayDetailContent').innerHTML);
   assert.ok(!b.get('#historyDetailContent').innerHTML.includes('Infinity'));
 });
 
 test('AI report notes remain quoted text and malformed numeric output cannot create markup', async () => {
   const b = fixture();
-  b.run('renderCoachReport({summary:payload,rewritten:payload,overall:payload,improvements:[{title:payload,detail:payload}],comparisons:[{before:payload,after:payload}],scoreDetails:[{name:payload,before:72,after:90,beforeNote:payload,afterNote:payload}]});');
+  b.run('renderCoachReport({summary:payload,rewritten:payload,overall:payload,improvements:[{title:payload,detail:payload}],comparisons:[{b\
+efore:payload,after:payload}],scoreDetails:[{name:payload,before:72,after:90,beforeNote:payload,afterNote:payload}]});');
   await safeHtml(b.get('#coachReport').innerHTML);
   assert.ok(b.get('#coachReport').innerHTML.includes('&quot; onmouseover=&quot;x'));
 });
 
 test('review cards whitelist status classes and identifiers and normalize schedule numbers', async () => {
   const b = fixture();
-  b.run('saved.reviewCards=[{id:payload,status:payload,language:"en-US",label:payload,topic:payload,question:payload,before:payload,after:payload,tags:[payload],intervalDays:payload,repetitions:"Infinity",lapses:payload,grammarIssue:payload,grammarExplanation:payload,grammarRule:payload,grammarExample:payload,sourceType:"script",sourceScriptId:payload}]; state.libraryStatus="all"; renderReviewLibrary();');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.reviewCards=[{id:payload,status:payload,language:\"en-US\",label:payload,topic\
+:payload,question:payload,before:payload,after:payload,tags:[payload],intervalDays:payload,repetitions:\"Infinity\",lapses:payload\
+,grammarIssue:payload,grammarExplanation:payload,grammarRule:payload,grammarExample:payload,sourceType:\"script\",sourceScriptId:p\
+ayload}];}); state.libraryStatus=\"all\"; renderReviewLibrary();");
   await safeHtml(b.get('#reviewLibrary').innerHTML);
   assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get('#reviewLibrary').innerHTML));
-  b.run('saved.reviewCards[0].status="active malicious-class"; renderReviewLibrary();');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.reviewCards[0].status=\"active malicious-class\";}); renderReviewLibrary();");
   await safeHtml(b.get('#reviewLibrary').innerHTML);
 });
 
 test('legacy API usage and project renderers cannot inject error attributes, status classes or IDs', async () => {
   const b = fixture(true);
-  b.run(`saved.apiUsage=[{createdAt:'${date}',projectName:payload,model:payload,provider:payload,status:payload,error:payload,inputTokens:'Infinity',outputTokens:payload,inputRate:'Infinity',outputRate:payload,estimatedCost:'Infinity',priced:true}];`);
+  b.run(`\
+practiceRepository.legacy.withDraft(saved => {saved.apiUsage=[{createdAt:'\
+${date}\
+',projectName:payload,model:payload,provider:payload,status:payload,error:payload,inputTokens:'Infinity',outputTokens:payload,inpu\
+tRate:'Infinity',outputRate:payload,estimatedCost:'Infinity',priced:true}];});\
+`);
   b.get('#apiUsagePeriod').value = 'all'; b.get('#apiUsageKind').value = 'all';
   b.run('renderApiUsageDashboard();');
   await safeHtml(b.get('#apiUsageList').innerHTML);
   assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get('#apiUsageList').innerHTML));
-  b.run('saved.apiUsage[0].status="success malicious-class"; renderApiUsageDashboard();');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.apiUsage[0].status=\"success malicious-class\";}); renderApiUsageDashboard();");
   await safeHtml(b.get('#apiUsageList').innerHTML);
   b.run('aiSettings={activeId:payload,projects:[{id:payload,name:payload,provider:"builtin"}]}; renderProjectSettings();');
   await safeHtml(b.get('#projectSelect').innerHTML);
@@ -87,7 +98,8 @@ test('pricing URLs are restricted to HTTP(S) and pricing text is encoded', async
 
 test('trend SVGs encode dates and accept only finite numbers and allowlisted series classes', async () => {
   const b = fixture();
-  b.run('saved.history=[{date:payload,score:"Infinity",metrics:{structure:payload,detail:"Infinity",fluency:payload}}]; state.trendPeriod="all"; renderScoreTrends();');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{date:payload,score:\"Infinity\",metrics:{structure:payload,detail:\"\
+Infinity\",fluency:payload}}];}); state.trendPeriod=\"all\"; renderScoreTrends();");
   for (const id of ['scoreTrendChart', 'metricTrendChart', 'trendSummary']) {
     await safeHtml(b.get(`#${id}`).innerHTML);
     assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get(`#${id}`).innerHTML));
@@ -97,7 +109,15 @@ test('trend SVGs encode dates and accept only finite numbers and allowlisted ser
 
 test('script paragraphs, versions, analyses and full reviews encode all content and identifiers', async () => {
   const b = fixture();
-  b.run(`saved.scripts=[{id:payload,status:'active',title:payload,topic:payload,updatedAt:'${date}',paragraphs:[{id:payload,text:payload,versions:[{id:payload,text:payload},{id:payload,text:payload}],analyses:[{id:payload,overview:payload,suggestions:[{label:payload,style:payload,text:payload,rationale:payload}],comparisons:[{before:payload,after:payload,grammarIssue:payload}],_rawResponse:payload}]}]}]; state.currentScriptId=payload;state.scriptSearch='';state.scriptStatus='active';renderScriptProjects();renderScriptParagraphs();renderFullScriptReview({summary:payload,transitions:payload,recommendations:[payload]});`);
+  b.run(`\
+practiceRepository.legacy.withDraft(saved => {saved.scripts=[{id:payload,status:'active',title:payload,topic:payload,updatedAt:'\
+${date}\
+',paragraphs:[{id:payload,text:payload,versions:[{id:payload,text:payload},{id:payload,text:payload}],analyses:[{id:payload,overvi\
+ew:payload,suggestions:[{label:payload,style:payload,text:payload,rationale:payload}],comparisons:[{before:payload,after:payload,g\
+rammarIssue:payload}],_rawResponse:payload}]}]}];}); state.currentScriptId=payload;state.scriptSearch='';state.scriptStatus='activ\
+e';renderScriptProjects();renderScriptParagraphs();renderFullScriptReview({summary:payload,transitions:payload,recommendations:[pa\
+yload]});\
+`);
   for (const id of ['scriptProjectList', 'scriptParagraphList', 'fullScriptReviewResult']) await safeHtml(b.get(`#${id}`).innerHTML);
 });
 
@@ -121,7 +141,8 @@ test('malicious backup data remains inert after import and a fresh app reload', 
 
 test('normal history markup, card identifiers, note text and HTTP pricing links retain their display', async () => {
   const b = fixture();
-  b.run('saved.history=[{id:"practice_1",topic:"Gardens",question:"Why?",date:"2026-11-10",score:85}];renderHistory();');
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{id:\"practice_1\",topic:\"Gardens\",question:\"Why?\",date:\"2026-11\
+-10\",score:85}];});renderHistory();");
   assert.equal(b.get('#historyList').innerHTML, '<article class="history-item" data-history-index="0" tabindex="0" role="button"><div class="history-score">85</div><div><h4>Gardens</h4><p>Why?</p></div><time>2026-11-10</time></article>');
   const html = b.run('renderLibraryCard({id:"practice_1:0",status:"archived",before:"I agree.",after:"I fully agree.",intervalDays:3,repetitions:2,lapses:0})');
   await safeHtml(html);
@@ -142,7 +163,12 @@ test('normal history markup, card identifiers, note text and HTTP pricing links 
 test('system usage continues to create literal text nodes and renders only finite amounts', () => {
   const b = fixture();
   b.get('#apiUsagePeriod').value = 'all';
-  b.run(`saved.apiUsage=[{createdAt:'${date}',projectName:payload,model:payload,provider:'system',kind:'transcription',inputTokens:'Infinity',outputTokens:payload,estimatedCost:'Infinity',status:'error'}];renderApiUsageDashboard();`);
+  b.run(`\
+practiceRepository.legacy.withDraft(saved => {saved.apiUsage=[{createdAt:'\
+${date}\
+',projectName:payload,model:payload,provider:'system',kind:'transcription',inputTokens:'Infinity',outputTokens:payload,estimatedCo\
+st:'Infinity',status:'error'}];});renderApiUsageDashboard();\
+`);
   const row = b.get('#apiUsageList').children[0];
   assert.equal(row.htmlWrites, 0);
   assert.equal(row.children[1].textContent, attack);

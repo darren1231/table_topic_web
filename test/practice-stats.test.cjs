@@ -105,10 +105,10 @@ test('calendar history filtering preserves stored order and returns all or match
 
 test('app adapters read current history and current filter state after changes', () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
-  b.run(`saved.history = ${JSON.stringify(history)}; state.trendLanguage = 'en-US'; state.trendPeriod = '2'; state.calendarLanguage = 'zh-TW';`);
+  b.mutate(`saved.history = ${JSON.stringify(history)}; state.trendLanguage = 'en-US'; state.trendPeriod = '2'; state.calendarLanguage = 'zh-TW';`);
   assert.deepEqual(JSON.parse(b.run('JSON.stringify(trendEntries().map(entry => entry.id))')), ['middle-en', 'newest']);
   assert.deepEqual(JSON.parse(b.run('JSON.stringify(filteredHistory().map(entry => entry.id))')), ['middle-zh']);
-  b.run("state.trendLanguage = 'zh-TW'; state.calendarLanguage = 'all'; saved.history = saved.history.slice(1);");
+  b.mutate("state.trendLanguage = 'zh-TW'; state.calendarLanguage = 'all'; saved.history = saved.history.slice(1);");
   assert.deepEqual(JSON.parse(b.run('JSON.stringify(trendEntries().map(entry => entry.id))')), ['middle-zh']);
   assert.equal(b.run('filteredHistory().length'), 3);
   assert.equal(b.run('filteredHistory("en-US").length'), 2);
