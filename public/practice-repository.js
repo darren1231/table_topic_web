@@ -87,7 +87,26 @@
         const value = clone(entry); checkEntry('history', value);
         change(next => { next.history.unshift(value); });
       },
-      clearHistory() { change(next => { next.history = []; }); }
+      clearHistory() { change(next => { next.history = []; }); },
+      addReviewCard(entry) {
+        const value = clone(entry); checkEntry('reviewCards', value);
+        const text = value => value.trim().normalize('NFC');
+        const match = root.reviewCards.find(card => card.id === value.id || value.sourceType === 'translation'
+          && card.sourceType === 'translation' && card.language === value.language && card.translationStyle === value.translationStyle
+          && text(card.before) === text(value.before) && text(card.after) === text(value.after));
+        if (match) return { status: match.status === 'trashed' ? 'trashed' : 'duplicate', card: clone(match) };
+        change(next => { next.reviewCards.push(value); });
+        return { status: 'added', card: clone(value) };
+      },
+      appendUsage(entry) {
+        const value = clone(entry); checkEntry('apiUsage', value);
+        for (const key of ['inputTokens', 'outputTokens', 'audioSeconds', 'inputRate', 'outputRate', 'estimatedCost', 'durationMs']) {
+          if (value[key] !== undefined && (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] < 0)) {
+            throw new Error('Invalid apiUsage entry');
+          }
+        }
+        change(next => { next.apiUsage.unshift(value); next.apiUsage = next.apiUsage.slice(0, 2000); });
+      }
     };
   }
   return { create };

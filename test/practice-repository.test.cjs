@@ -66,4 +66,51 @@ test('legacy array mutation is one commit; retained record references follow mov
   assert.deepEqual(f.repository.getSnapshot().scripts.map(item => item.id), ['a', 'b']);
 });
 
+const card = overrides => ({ id: 'translation', sourceType: 'translation', language: 'en-US', before: 'café', after: 'Coffee',
+  translationStyle: 'formal', dueAt: '2026-11-29T00:00:00Z', status: 'active', ...overrides });
+
+test('card action deduplicates trimmed NFC text, target, style and translation; returns isolated matches', () => {
+  const f = fixture();
+  const first = f.repository.addReviewCard(card());
+  assert.equal(first.status, 'added'); first.card.after = 'Outside';
+  const duplicate = f.repository.addReviewCard(card({ id: 'other', before: ' cafe\u0301 ', after: ' Coffee ' }));
+  assert.equal(duplicate.status, 'duplicate');
+  assert.equal(duplicate.card.id, 'translation');
+  assert.equal(f.repository.getSnapshot().reviewCards.length, 1);
+  assert.equal(f.syncs.length, 1);
+  f.repository.addReviewCard(card({ id: 'different-style', translationStyle: 'concise' }));
+  f.repository.addReviewCard(card({ id: 'different-target', language: 'ja-JP' }));
+  assert.equal(f.repository.getSnapshot().reviewCards.length, 3);
+});
+
+test('trashed duplicate is returned without adding or silently restoring it', () => {
+  const f = fixture(); f.repository.addReviewCard(card({ status: 'trashed' }));
+  const result = f.repository.addReviewCard(card({ id: 'new-id' }));
+  assert.equal(result.status, 'trashed');
+  assert.equal(result.card.id, 'translation');
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+  assert.equal(f.syncs.length, 1);
+});
+
+test('usage appends newest first, isolates arguments and preserves other collections', () => {
+  const f = fixture(), usage = { id: 'u', kind: 'agent', status: 'success', inputTokens: 5 };
+  f.repository.appendUsage(usage); usage.inputTokens = 99;
+  f.repository.appendUsage({ id: 'u2', kind: 'transcription' });
+  assert.deepEqual(f.repository.getSnapshot().apiUsage.map(item => item.id), ['u2', 'u']);
+  assert.equal(f.repository.getSnapshot().apiUsage[1].inputTokens, 5);
+  assert.equal(f.repository.getSnapshot().scripts[0].id, 's');
+});
+
+test('invalid card and usage never write; storage failure does not publish either action', () => {
+  const f = fixture(), before = f.repository.getSnapshot();
+  assert.throws(() => f.repository.addReviewCard(card({ translationStyle: 'unknown' })), /Invalid/);
+  assert.throws(() => f.repository.appendUsage({ inputTokens: {} }), /Invalid/);
+  assert.equal(f.seenDuringWrite.length, 0);
+  f.fail(true);
+  assert.throws(() => f.repository.addReviewCard(card()), /quota/);
+  assert.throws(() => f.repository.appendUsage({ id: 'u' }), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  assert.equal(f.syncs.length, 0);
+});
+
 module.exports = { fixture };
