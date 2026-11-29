@@ -6,6 +6,7 @@ require('./speech-utils.test.cjs');
 require('./ai-usage.test.cjs');
 require('./signing.test.cjs');
 require('./signed-usage.test.cjs');
+require('./translation-usage.test.cjs');
 require('./tokens.test.cjs');
 require('./feedback.test.cjs');
 require('./feedback-ui.test.cjs');
