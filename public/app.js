@@ -129,7 +129,19 @@ async function exportBackupLocal(){
 async function exportBackupDrive(){
   const blob=backupBlob($('#includeApiKeysInput').checked),filename=backupFilename();
   const file=new File([blob],filename,{type:'application/json'});
-  try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({title:'Table Topics backup',text:ui('請將完整備份儲存到 Google Drive','Save this full backup to Google Drive'),files:[file]});toast(ui('備份已交給 Google Drive 分享流程','Backup sent to the Google Drive sharing flow'));return;}downloadBackupBlob(blob,filename);window.open('https://drive.google.com/drive/my-drive','_blank','noopener');toast(ui('已下載備份並開啟 Google Drive，請上傳剛下載的檔案','Backup downloaded and Google Drive opened. Upload the downloaded file.'));}catch(error){if(error.name!=='AbortError')toast(`${ui('Google Drive 匯出失敗','Google Drive export failed')}: ${error.message}`);}
+  try{
+    if(navigator.share&&navigator.canShare?.({files:[file]})){
+      toast(ui('請將完整備份儲存到 Google Drive','Save this full backup to Google Drive'));
+      await navigator.share({files:[file]});
+      toast(ui('備份已交給 Google Drive 分享流程','Backup sent to the Google Drive sharing flow'));
+      return;
+    }
+    downloadBackupBlob(blob,filename);
+    window.open('https://drive.google.com/drive/my-drive','_blank','noopener');
+    toast(ui('已下載備份並開啟 Google Drive，請上傳剛下載的檔案','Backup downloaded and Google Drive opened. Upload the downloaded file.'));
+  }catch(error){
+    if(error.name!=='AbortError')toast(`${ui('Google Drive 匯出失敗','Google Drive export failed')}: ${error.message}`);
+  }
 }
 const backupImporter = BackupImport.create({ document, storage: localStorage, readBackup: PracticeData.requireBackup,
   getCloud: () => window.tableTopicsCloud,
