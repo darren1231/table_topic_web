@@ -24,6 +24,9 @@
   let reloadPending = false;
   let dataRevision = 0, importing = false, restoredOwner = null;
   let pendingOwner = null, importPending = false;
+  let repository;
+  let repositoryAttached;
+  const repositoryReady = new Promise(resolve => { repositoryAttached = resolve; });
   try {
     const marker = JSON.parse(localStorage.getItem(IMPORT_PENDING_KEY) || 'null');
     if (marker) { importPending = true; pendingOwner = marker.owner; }
@@ -81,6 +84,7 @@
   const currentMode = () => localStorage.getItem(MODE_KEY) || 'local';
   const cloudEnabled = () => currentMode() === 'cloud' && Boolean(session);
   const readLocalPayload = () => {
+    if (repository) return repository.getSnapshot();
     try { return JSON.parse(localStorage.getItem(DATA_KEY) || '{"history":[]}'); }
     catch { return { history: [] }; }
   };
@@ -231,7 +235,10 @@
         await push(readLocalPayload());
         return true;
       }
-      localStorage.setItem(DATA_KEY, remote);
+      await repositoryReady;
+      if (revision !== dataRevision || owner !== session?.user?.id || importing) return null;
+      try { repository.restoreRemote(data.payload); }
+      catch (error) { setStatus(t('cloud.syncFailed', { error: error.message }), 'error'); return null; }
       if (reload) {
         reloadPending = true;
         sessionStorage.setItem(APPLIED_REMOTE_KEY, signature);
@@ -288,6 +295,10 @@
   }
 
   window.tableTopicsCloud = {
+    attachRepository(value) {
+      if (repository && repository !== value) throw new Error('Practice repository already attached');
+      repository = value; repositoryAttached();
+    },
     isSignedIn: () => Boolean(session?.user),
     getUserId: () => session?.user?.id || null,
     async getAccessToken() {

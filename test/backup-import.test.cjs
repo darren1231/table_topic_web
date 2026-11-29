@@ -20,8 +20,13 @@ function fixture({ failKey, cloudResult = true } = {}) {
   } };
   const cloud = { isEnabled: () => true, replaceData: async () => { cloudCalls++; return cloudResult; } };
   const authEvents = new EventTarget();
+  const repository = require('../public/practice-repository.js').create({
+    load: () => JSON.parse(storage.getItem(keys.practice)), normalize: value => value,
+    readRaw: () => storage.getItem(keys.practice), write: raw => storage.setItem(keys.practice, raw),
+    restoreRaw: raw => raw === null ? storage.removeItem(keys.practice) : storage.setItem(keys.practice, raw)
+  });
   const importer = create({ document, storage, keys, readBackup: () => ({ payload: { data: imported }, count: 1, hasKeys: false }),
-    getCloud: () => cloud, authEvents, supportsLanguage: () => true, getLanguage: () => 'en-US', confirm: () => true,
+    getCloud: () => cloud, authEvents, repository, supportsLanguage: () => true, getLanguage: () => 'en-US', confirm: () => true,
     onCommit: value => commits.push(value), refresh() {}, toast: message => messages.push(message), t: key => key,
     ui: (zh, en) => en, schedule(fn) { const id = ++timerId; timers.set(id, fn); return id; }, cancel: id => timers.delete(id), timeoutMs: 10 });
   return { importer, document, authEvents, values, old, commits, messages, timers, cloud, imported, cloudCalls: () => cloudCalls,

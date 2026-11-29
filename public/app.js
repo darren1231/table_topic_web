@@ -99,7 +99,18 @@ function setPracticeMode(mode){
 const questionTemplates = new Proxy({}, { get: (_, locale) => I18n.questionTemplates(locale) });
 
 let state = { language: localStorage.getItem(UI_LANGUAGE_KEY)||'zh-TW', practiceMode:'question', modeDrafts:{question:{topic:'',questions:[],index:0,text:''},manuscript:{title:'',text:''}}, topic: '', questions: [], index: 0, isRecording: false, isPaused: false, isTranscribing:false, discardAudio:false, seconds: 0, timerId: null, recognition: null, recognitionRestartTimer:null, browserFinalText:'', mediaRecorder:null, mediaStream:null, audioChunks:[], speechUtterance:null, speechControls:null, speechChunks:[], speechQueue:SpeechUtils.createQueueState(), currentHistoryId:null, currentView:'practice', calendarMonth:new Date(new Date().getFullYear(),new Date().getMonth(),1), calendarLanguage:'all', trendLanguage:'all', trendPeriod:'10', reviewLanguage:'all', reviewRevealed:false, libraryPage:1, libraryPageSize:20, librarySearch:'', libraryStatus:'active', libraryDateType:'createdAt', libraryDateFrom:'', libraryDateTo:'', librarySort:'dueAsc', librarySelected:new Set() };
-let saved = dataRecovery.read(CONFIG.storageKey, { validate: PracticeData.validateStartupPractice, fallback: () => ({ history: [] }) });
+const practiceRepository = PracticeRepository.create({
+  load: () => dataRecovery.read(CONFIG.storageKey, { validate: PracticeData.validateStartupPractice,
+    fallback: () => ({ history: [] }), persistFallback: false }),
+  write: raw => dataRecovery.write(CONFIG.storageKey, raw),
+  readRaw: () => localStorage.getItem(CONFIG.storageKey),
+  restoreRaw: raw => dataRecovery.restore(CONFIG.storageKey, raw),
+  canWrite: () => !dataRecovery.isWriteBlocked(CONFIG.storageKey),
+  normalize: PracticeData.ensureDataSchema,
+  scheduleSync: snapshot => window.tableTopicsCloud?.scheduleSync(snapshot)
+});
+const saved = practiceRepository.legacy.data;
+window.tableTopicsCloud?.attachRepository?.(practiceRepository);
 
 function shuffle(items) { return BuiltinCoach.shuffle(items); }
 function localDateKey(date = new Date()) { return PracticeStats.localDateKey(date); }
@@ -107,13 +118,10 @@ function todayKey(date = new Date()) { return PracticeStats.todayKey(date); }
 function makeId(prefix='id'){return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;}
 function inferLanguage(entry){return PracticeStats.inferLanguage(entry);}
 function ensureDataSchema(){
-  saved=PracticeData.ensureDataSchema(saved);
-  persist();
+  practiceRepository.initialize();
 }
 function persist() {
-  if (dataRecovery.isWriteBlocked(CONFIG.storageKey)) return;
-  dataRecovery.write(CONFIG.storageKey, JSON.stringify(saved));
-  window.tableTopicsCloud?.scheduleSync(saved);
+  practiceRepository.legacy.commit();
 }
 function buildBackup(includeApiKeys=false){
   return PracticeData.buildBackup(saved,aiSettings,state.language,includeApiKeys);
@@ -132,12 +140,12 @@ async function exportBackupDrive(){
   try{if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({title:'Table Topics backup',text:ui('請將完整備份儲存到 Google Drive','Save this full backup to Google Drive'),files:[file]});toast(ui('備份已交給 Google Drive 分享流程','Backup sent to the Google Drive sharing flow'));return;}downloadBackupBlob(blob,filename);window.open('https://drive.google.com/drive/my-drive','_blank','noopener');toast(ui('已下載備份並開啟 Google Drive，請上傳剛下載的檔案','Backup downloaded and Google Drive opened. Upload the downloaded file.'));}catch(error){if(error.name!=='AbortError')toast(`${ui('Google Drive 匯出失敗','Google Drive export failed')}: ${error.message}`);}
 }
 const backupImporter = BackupImport.create({ document, storage: localStorage, readBackup: PracticeData.requireBackup,
-  getCloud: () => window.tableTopicsCloud, authEvents: window,
+  getCloud: () => window.tableTopicsCloud, authEvents: window, repository: practiceRepository,
   keys: { practice: CONFIG.storageKey, ai: AI_CONFIG_KEY, language: UI_LANGUAGE_KEY },
   supportsLanguage: language => Boolean(CONFIG.languages[language]), confirm: message => confirm(message),
   preparePractice: PracticeData.ensureDataSchema, getLanguage: () => state.language,
   prepareAiSettings: settings => SystemAI.prepareSettings(settings, t),
-  onCommit: data => { saved = data.practice; aiSettings = data.aiSettings; state.language = data.language; },
+  onCommit: data => { aiSettings = data.aiSettings; state.language = data.language; },
   refresh: () => {
     changePracticeLanguage(state.language, { persistLanguage: false });
     updateReviewBadge(); renderProjectSettings(); navigateTo(state.currentView);
@@ -424,14 +432,12 @@ function renderSystemBalance() {
 
 function recordSystemUsage(project, data, kind, startedAt) {
   const tokens = normalizeApiUsage(data.usage);
-  saved.apiUsage.unshift({ id: makeId('usage'), createdAt: new Date().toISOString(), projectId: project.id,
+  practiceRepository.appendUsage({ id: makeId('usage'), createdAt: new Date().toISOString(), projectId: project.id,
     projectName: t('systemAi.name'), provider: 'system', model: t('systemAi.serverModel'), kind, status: 'success', error: '',
     ...tokens, audioSeconds: Number(data.usage.audioSeconds) || 0, inputRate: 0, outputRate: 0,
     estimatedCost: data.cost, priced: true, durationMs: Date.now() - startedAt });
-  saved.apiUsage = saved.apiUsage.slice(0, 2000);
   systemBalance = data.balance || null;
   systemBalanceRevision++;
-  persist();
   renderApiUsageDashboard();
 }
 
@@ -1044,8 +1050,10 @@ async function analyzeAnswer() {
   $('#strengthText').textContent = result.strength; $('#improveText').textContent = result.improve;
   const historyId=makeId('practice');state.currentHistoryId=historyId;result._historyId=historyId;
   const savedTitle=state.practiceMode==='manuscript'?manuscriptTitle:state.topic;
-  saved.history.unshift({ id:historyId, date:localDateKey(), completedAt:new Date().toISOString(), mode:state.practiceMode, language:state.language, title:state.practiceMode==='manuscript'?manuscriptTitle:'', topic:savedTitle, question:state.practiceMode==='manuscript'?ui('自由講稿','Free manuscript'):state.questions[state.index], answer:text, score:result.overall, metrics:result });
-  persist();
+  practiceRepository.addHistory({ id:historyId, date:localDateKey(), completedAt:new Date().toISOString(), mode:state.practiceMode,
+    language:state.language, title:state.practiceMode==='manuscript'?manuscriptTitle:'', topic:savedTitle,
+    question:state.practiceMode==='manuscript'?ui('自由講稿','Free manuscript'):state.questions[state.index],
+    answer:text, score:result.overall, metrics:result });
   renderCoachReport(result);
   $('#rawAgentResponse').textContent=result._rawResponse||ui('目前使用內建教練，沒有外部 API 原始回覆。','The built-in coach is active, so there is no external API response.');
   $('#feedbackPanel').classList.remove('hidden'); $('#feedbackPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1199,7 +1207,9 @@ function init() {
   $('#nextButton').onclick = nextQuestion;
   $('#regenerateButton').onclick = async e => { e.preventDefault(); const button=$('#regenerateButton'); const card=$('.question-card'); if(button.disabled)return; button.disabled=true;card.classList.add('is-loading');pauseRecording();try{const newQuestion=(await aiProvider.generateQuestions(state.topic,state.language,1))[0];state.questions[state.index]=newQuestion;showQuestion();$('#feedbackPanel').classList.add('hidden');requestAnimationFrame(()=>$('#practicePanel').scrollIntoView({behavior:'smooth',block:'start'}));toast('已換一個新題目，錄音已重置');}catch(err){toast(`換題失敗：${err.message}`);}finally{button.disabled=false;card.classList.remove('is-loading');} };
   $('#copyRawResponseButton').onclick=async()=>{try{await navigator.clipboard.writeText($('#rawAgentResponse').textContent);toast('已複製 Agent 原始回覆');}catch{toast('複製失敗，請手動選取文字');}};
-  $('#clearHistoryButton').onclick = () => { if (confirm('確定要清除所有練習紀錄嗎？')) { saved.history = []; persist(); renderHistory(); updateStats(); } };
+  $('#clearHistoryButton').onclick = () => {
+    if (confirm('確定要清除所有練習紀錄嗎？')) { practiceRepository.clearHistory(); renderHistory(); updateStats(); }
+  };
   renderGuide();
   const initialView=['practice','calendar','review','trends','guide'].includes(location.hash.slice(1))?location.hash.slice(1):'home';navigateTo(initialView);
   applyUiLanguage();

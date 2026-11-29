@@ -5,6 +5,19 @@ const payload = name => ({ history: [{ id: name }], projects: [{ id: 'project' }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const uploaded = env => env.state.uploads.map(upload => upload.row.payload);
 
+test('failed remote restore write preserves repository memory and local storage without uploading', async () => {
+  const old = payload('old');
+  const env = await loadCloud({ local: { [MODE_KEY]: 'cloud', [DATA_KEY]: JSON.stringify(old) },
+    remote: { payload: old, updated_at: '2026-11-10T00:00:00Z' } });
+  env.state.remote = { payload: payload('new'), updated_at: '2099-01-01T00:00:00Z' };
+  env.localStorage.setItem = () => { throw new Error('quota'); };
+  env.visibility(); await tick();
+  assert.deepEqual(env.repository.getSnapshot(), old);
+  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), old);
+  assert.deepEqual(uploaded(env), []);
+  assert.equal(env.node('syncStatus').textContent, 'cloud.syncFailed');
+});
+
 test('startup as B ignores A pending marker without deleting the local payload', async () => {
   const local = payload('retained-local');
   const env = await loadCloud({ session: { user: { id: 'account-B' } }, local: {
@@ -21,7 +34,7 @@ test('signing out retains A pending marker and restoring A still protects its lo
   const env = await loadCloud(); await env.click('enableCloudButton');
   const imported = payload('pending-for-A');
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   await env.click('signOutButton');
   assert.equal(env.api.hasPendingImport(), true);
   env.state.session = userSession; env.state.authChanged('SIGNED_IN', userSession);
@@ -33,7 +46,7 @@ test('switching from pending A to B retires the old marker and allows B to synch
   const env = await loadCloud(); await env.click('enableCloudButton');
   const imported = payload('imported-for-A');
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   env.state.upsert = async () => ({ error: { message: 'denied' } });
   assert.equal(await env.api.replaceData(imported), false);
   const nextSession = { user: { id: 'account-B', user_metadata: {} } };
@@ -46,7 +59,7 @@ test('switching from pending A to B retires the old marker and allows B to synch
   assert.notEqual(env.node('syncStatus').textContent, 'backup.import.pending');
   assert.equal(env.state.uploads.at(-1).row.user_id, 'account-B');
   const edited = payload('edited-by-B');
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(edited)); env.api.scheduleSync(edited);
+  env.repository.restoreRemote(edited); env.api.scheduleSync(edited);
   await env.advance(900);
   assert.deepEqual(uploaded(env).at(-1), edited);
   assert.equal(env.state.uploads.at(-1).row.user_id, 'account-B');
@@ -61,7 +74,7 @@ test('import discards an in-flight upload queue and serializes the committed rep
   const running = env.click('syncNowButton');
   env.api.scheduleSync(payload('queued-old')); await env.advance(900);
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   const replacement = env.api.replaceData(imported);
   env.state.upsert = async () => ({ error: null }); finish({ error: null });
   await running; await env.advance(50);
@@ -84,11 +97,11 @@ test('edits during an import upload remain pending until the latest local snapsh
   const imported = payload('imported'), edited = payload('edited');
   const env = await loadCloud(); await env.click('enableCloudButton');
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   let finish;
   env.state.upsert = () => new Promise(resolve => { finish = resolve; });
   const running = env.api.replaceData(imported);
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(edited));
+  env.repository.restoreRemote(edited);
   env.api.scheduleSync(edited);
   finish({ error: null });
   assert.equal(await running, false);
@@ -107,7 +120,7 @@ test('import invalidates old sync timers and prevents a late pull from restoring
   env.state.readRemote = () => new Promise(resolve => { finish = resolve; });
   env.visibility();
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   finish({ data: { payload: old, updated_at: '2099-01-01T00:00:00Z' }, error: null });
   await tick();
   assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), imported);
@@ -122,7 +135,7 @@ test('a rejected import stays pending across polling and can retry the current l
   await env.click('enableCloudButton');
   env.state.upsert = async () => ({ error: { message: 'denied' } });
   const lease = env.api.beginImport();
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(imported)); lease.commit();
+  env.repository.restoreRemote(imported); lease.commit();
   assert.equal(await env.api.replaceData(imported), false);
   assert.equal(env.api.hasPendingImport(), true);
   env.state.remote = { payload: old, updated_at: '2099-01-01T00:00:00Z' };
@@ -197,6 +210,7 @@ test('cloud auth sign-in enables cloud and remote data overwrites local data', a
   // KNOWN ISSUE: F02/F03 - Enabling cloud replaces unsynced local data without merging or confirmation.
   assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), remote);
   assert.equal(env.state.reloads, 1);
+  assert.deepEqual(env.repository.getSnapshot(), env.state.remote.payload);
   assert.equal(env.sessionStorage.getItem(APPLIED_KEY), '2026-11-10T01:00:00Z');
   assert.equal(env.sessionStorage.getItem('tableTopicsCloudNotice'), 'cloud.loadedLatest');
   assert.equal(env.state.uploads.length, 0);
@@ -264,7 +278,7 @@ test('cloud polling overwrites pending local changes and reloads for newer remot
   const old = payload('old');
   const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(old) }, remote: { payload: old, updated_at: '2026-11-10T01:00:00Z' } });
   await env.click('enableCloudButton');
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(payload('unsynced')));
+  env.repository.restoreRemote(payload('unsynced'));
   env.api.scheduleSync(payload('unsynced'));
   env.state.remote = { payload: payload('new-remote'), updated_at: '2026-11-10T02:00:00Z' };
   env.poll();
@@ -343,7 +357,7 @@ test('cloud unconfigured adapter never uploads or changes locally committed stor
   const env = await loadCloud({ configured: false });
   assert.equal(env.api.isEnabled(), false);
   assert.equal(env.node('syncStatus').textContent, 'cloud.notConfigured');
-  env.localStorage.setItem(DATA_KEY, JSON.stringify(payload('committed')));
+  env.repository.restoreRemote(payload('committed'));
   assert.equal(await env.api.replaceData(payload('ignored')), true);
   env.api.scheduleSync(payload('ignored'));
   await env.advance(900);

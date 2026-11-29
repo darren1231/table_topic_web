@@ -32,6 +32,7 @@ test('cloud startup restores valid remote data after corrupt local data without 
   await expect(page.locator('#historyList .history-item')).toHaveCount(1);
   await page.evaluate(() => window.tableTopicsCloud.ready);
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('tableTopicsPractice.v1')));
+  expect(await page.evaluate(() => practiceRepository.getSnapshot())).toEqual(restored);
   expect(restored.history[0]).toMatchObject(remote.history[0]);
   for (const call of sandbox.calls.filter(call => call.path === '/rest/v1/user_data' && call.body)) {
     expect(JSON.parse(call.body).payload.history.length).toBeGreaterThan(0);

@@ -5,7 +5,7 @@
   function create({ storage, now = Date.now }) {
     const known = new Set(), blocked = new Set();
     let recovered = false;
-    function read(key, { validate, fallback }) {
+    function read(key, { validate, fallback, persistFallback = true }) {
       const raw = storage.getItem(key);
       if (raw === null) return fallback();
       try {
@@ -19,7 +19,7 @@
       try { storage.setItem(backup, raw); known.add(backup); }
       catch { blocked.add(key); }
       const value = fallback();
-      if (!blocked.has(key)) {
+      if (persistFallback && !blocked.has(key)) {
         try { storage.setItem(key, JSON.stringify(value)); } catch { blocked.add(key); }
       }
       return value;
@@ -32,6 +32,10 @@
       return [...new Set([...known, ...blocked])].map(key => ({ key, raw: storage.getItem(key) }));
     }
     return { read, list, hadRecovery: () => recovered, isBlocked: () => blocked.size > 0, isWriteBlocked: key => blocked.has(key),
+      restore(key, raw) {
+        if (raw === null) storage.removeItem(key);
+        else this.write(key, raw);
+      },
       write(key, raw) {
         if (blocked.has(key)) throw new Error('Original data could not be backed up; writes are blocked');
         storage.setItem(key, raw);

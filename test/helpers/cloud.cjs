@@ -77,9 +77,14 @@ async function loadCloud({ local = {}, remote = null, session = userSession, con
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../public/cloud.js'), 'utf8'), context);
   const api = window.tableTopicsCloud;
+  const repository = require('../../public/practice-repository.js').create({
+    load: () => { try { return JSON.parse(localStorage.getItem(DATA_KEY) || '{"history":[]}'); } catch { return { history: [] }; } },
+    normalize: value => value, write: raw => localStorage.setItem(DATA_KEY, raw)
+  });
+  api.attachRepository(repository);
   await api.ready;
   return {
-    api, state, node, document, localStorage, sessionStorage,
+    api, state, node, document, localStorage, sessionStorage, repository,
     click: id => node(id).onclick(),
     async advance(milliseconds) {
       const end = now + milliseconds;

@@ -89,6 +89,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.context.TokenUI = require('../../public/token-ui.js');
   b.context.FeedbackUI = require('../../public/feedback-ui.js');
   b.context.BackupImport = require('../../public/backup-import.js');
+  b.context.PracticeRepository = require('../../public/practice-repository.js');
   b.context.StorageRecovery = require('../../public/storage-recovery.js');
   b.context.UsageStats = require('../../public/usage-stats.js');
   b.balanceCalls = [];

@@ -134,6 +134,7 @@ test('legacy backup restores and reexports translation metadata and manuscript d
   await expect(page.locator('#dueReviewCount')).toHaveText('1');
   await expect(page.locator('#historyList .history-item')).toHaveCount(1);
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('tableTopicsPractice.v1')));
+  expect(await page.evaluate(() => practiceRepository.getSnapshot())).toEqual(restored);
   expect(restored.reviewCards[0]).toMatchObject(card);
   expect(restored.scripts[0].paragraphs[0]).toMatchObject({ text: 'Draft', versions: [], analyses: [] });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tableTopicsAIProjects.v1')).activeId)).toBe('builtin');
