@@ -15,6 +15,7 @@
     "habits"
   ],
   "messages": {
+    "practice.resultDiscarded": "Your data changed. This result was not saved. Please try again.",
     "backup.import.localFailed": "Local import failed. Original data restored; memory unchanged.",
     "backup.import.rollbackFailed": "Local import failed and some storage could not be restored. Keep this page open and export the original data; do not reload.",
     "backup.import.pending": "Imported locally; cloud sync is pending. Retry is available. A timed-out request may have reached the cloud; no remote rollback occurred.",

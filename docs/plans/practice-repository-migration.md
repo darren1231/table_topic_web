@@ -18,7 +18,10 @@
 - 匯入仍經 replaceFromImport，全部本機 key 成功才發布；部分失敗由各資料擁有者還原。
 - cloud 還原經 restoreRemote，不回傳上傳；保留既有 reload 行為。
 - getGeneration 只在匯入／遠端替換成功時增加；一般用量或 history 提交不讓同一次 AI 請求失效。
-- 舊唯讀快照仍可讀，寫入流程不得把它當成目前資料；跨 await 的舊結果防護在下一段提交補齊。
+- 舊唯讀快照仍可讀，寫入流程不得把它當成目前資料。
+- PracticeScriptActions 在 await 前記住 id、owner、資料集 generation，回應後確認仍有效才建立新 draft。
+- 匯入／還原、換帳號或紀錄消失後，不存舊結果，顯示四語 practice.resultDiscarded 提示並恢復按鈕。
+- 一般 analyzeAnswer 亦檢查此 context；請求的實際用量先記錄，回應失效不撤銷費用或自動重送。
 - 既有整份雲端覆蓋及帳號隔離議題另案處理。
 
 ## 剩餘相容入口
@@ -36,7 +39,8 @@
 - 複習／卡片庫：rateReview、bindLibraryActions、trashReviewCards、restoreReviewCards。
 - 複習／卡片庫：permanentlyDeleteCards、saveLibraryEditor、bulkSetStatus、bulkSetDueDate。
 - 講稿：newScript、ensureScriptWorkspace、saveScriptBrief、addScriptParagraph、bindScriptParagraphActions。
-- 講稿：analyzeScriptParagraph、applyScriptSuggestion、restoreScriptVersion、toggleScriptReviewCard。
-- 講稿：runFullScriptReview、setScriptStatus、deleteScriptPermanently、transcribeScriptParagraph。
+- 講稿：analyzeScriptParagraph 的手動版本、applyScriptSuggestion、restoreScriptVersion、toggleScriptReviewCard。
+- 講稿：setScriptStatus、deleteScriptPermanently。
+- 舊講稿非同步橋接：PracticeScriptActions.saveAnalysis、saveReview、appendTranscription；內部只在驗證 context 後同步 withDraft。
 
 其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。

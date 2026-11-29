@@ -34,6 +34,8 @@ require('./practice-flow.test.cjs');
 require('./practice-stats.test.cjs');
 require('./practice-data.test.cjs');
 require('./practice-repository.test.cjs');
+require('./practice-script-actions.test.cjs');
+require('./practice-script-integration.test.cjs');
 require('./backup-import.test.cjs');
 require('./backup-compatibility.test.cjs');
 require('./storage-recovery.test.cjs');

@@ -15,6 +15,35 @@ function result(text, spent, cost = 0.1) {
     balance: { spent, credit: 1, balance: 1 - spent, exhausted: false } };
 }
 
+test('an analysis finishing after import preserves actual usage but discards the old result', async ({ signedInPage: page, sandbox }) => {
+  await prepare(page);
+  let finish;
+  const held = new Promise(resolve => { finish = resolve; });
+  sandbox.handleApi('respond', async request => {
+    if (JSON.parse(request.postData()).kind === 'questions') return { body: result(questions, 0.1) };
+    await held;
+    return { body: result(report, 0.3, 0.2) };
+  });
+  await generate(page);
+  await page.locator('#transcript').fill(answer);
+  await page.locator('#analyzeButton').click();
+  await expect(page.locator('#analyzeButton')).toBeDisabled();
+  await openMenu(page, 'backupButton');
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#importBackupInput').setInputFiles({ name: 'practice.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'table-topics-practice-backup', data: {
+      practice: { history: [] }, aiSettings: { projects: [{ id: 'builtin', provider: 'builtin' }] }, language: 'en-US',
+    } })) });
+  await expect(page.locator('#backupDialog')).not.toBeVisible();
+  finish();
+  await expect(page.locator('#analyzeButton')).toBeEnabled();
+  await expect(page.locator('#toast')).toHaveText('Your data changed. This result was not saved. Please try again.');
+  const saved = await page.evaluate(() => practiceRepository.getSnapshot());
+  expect(saved.history).toHaveLength(0);
+  expect(saved.apiUsage).toHaveLength(1);
+  expect(saved.apiUsage[0]).toMatchObject({ kind: 'analysis', estimatedCost: 0.2 });
+});
+
 test('signed-in speaker uses system AI and sees server costs and updated credit', async ({ signedInPage: page, sandbox }) => {
   await prepare(page);
   await openMenu(page, 'apiUsageButton');

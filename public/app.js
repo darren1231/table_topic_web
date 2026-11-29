@@ -110,6 +110,9 @@ const practiceRepository = PracticeRepository.create({
   scheduleSync: snapshot => window.tableTopicsCloud?.scheduleSync(snapshot)
 });
 window.tableTopicsCloud?.attachRepository?.(practiceRepository);
+const practiceScriptActions = PracticeScriptActions.create({ repository: practiceRepository,
+  getOwner: () => window.tableTopicsCloud?.getUserId?.() || null, makeId,
+  notifyStale: () => toast(t('practice.resultDiscarded')) });
 
 function shuffle(items) { return BuiltinCoach.shuffle(items); }
 function localDateKey(date = new Date()) { return PracticeStats.localDateKey(date); }
@@ -1518,9 +1521,11 @@ async function analyzeAnswer() {
   if(state.isRecording&&activeTranscriptionMode()==='api'){pauseRecording();toast(ui('正在轉錄，完成後請再按一次分析','Transcribing now. Tap Analyze again when it finishes.'));return;}
   if (text.length < 15) { toast('回答再多一點，至少 15 個字才能分析'); return; }
   if (state.isRecording) stopRecording();
+  const requestContext = practiceScriptActions.capture(null);
   $('#analyzeButton').textContent = ui('分析中⋯','Analyzing…'); $('#analyzeButton').disabled = true;
   let result; try { result = await aiProvider.analyze(text); } catch(e) { toast(`${ui('Agent 分析失敗','Agent analysis failed')}: ${e.message}`); $('#analyzeButton').textContent=analysisButtonLabel(); $('#analyzeButton').disabled=false; return; }
   $('#analyzeButton').textContent = analysisButtonLabel(); $('#analyzeButton').disabled = false;
+  if (practiceScriptActions.discardIfStale(requestContext)) return;
   $('#overallScore').textContent = result.overall;
   ['structure','detail','fluency'].forEach(key => { $(`#${key}Score`).textContent = result[key]; $(`#${key}Bar`).style.width = `${result[key]}%`; });
   $('#strengthText').textContent = result.strength; $('#improveText').textContent = result.improve;
@@ -2145,6 +2150,7 @@ async function analyzeScriptParagraph(id, button) {
   const scriptId = script.id,
     sourceText = paragraph.text,
     count = Math.max(1, Math.min(5, Number($('#scriptSuggestionCount').value) || 3));
+  const context = practiceScriptActions.capture(scriptId, id);
   practiceRepository.legacy.withDraft(saved => {
     const current = saved.scripts.find(item => item.id === scriptId)?.paragraphs.find(item => item.id === id);
     if (current && !current.versions.some(version => version.text === sourceText)) current.versions.push({
@@ -2158,19 +2164,10 @@ async function analyzeScriptParagraph(id, button) {
   button.textContent = ui('AI 分析中⋯', 'AI is analyzing…');
   try {
     const result = await analyzeScriptParagraphAI(script, paragraph, count);
-    result.id = makeId('analysis');
-    result.createdAt = new Date().toISOString();
-    result.sourceText = sourceText;
-    const savedResult = practiceRepository.legacy.withDraft(saved => {
-      const current = saved.scripts.find(item => item.id === scriptId),
-        target = current?.paragraphs.find(item => item.id === id);
-      if (!target) return false;
-      target.analyses.push(result);
-      current.updatedAt = result.createdAt;
-      return true;
-    });
+    const savedResult = practiceScriptActions.saveAnalysis(context, result, sourceText);
     if (savedResult) renderScriptParagraphs();
   } catch (error) {
+    if (practiceScriptActions.discardIfStale(context)) return;
     toast(`${ui('講稿分析失敗', 'Manuscript analysis failed')}: ${error.message}`);
   } finally {
     button.disabled = false;
@@ -2283,21 +2280,15 @@ async function runFullScriptReview() {
   if (!script || !script.paragraphs.some(p => p.text.trim())) return toast(ui('請先撰寫講稿內容', 'Write some manuscript content first'));
   const scriptId = script.id,
     button = $('#fullScriptReviewButton');
+  const context = practiceScriptActions.capture(scriptId, null);
   button.disabled = true;
   button.textContent = ui('全文檢查中⋯', 'Reviewing full manuscript…');
   try {
     const result = await reviewWholeScriptAI(script);
-    result.id = makeId('fullreview');
-    result.createdAt = new Date().toISOString();
-    const savedResult = practiceRepository.legacy.withDraft(saved => {
-      const current = saved.scripts.find(item => item.id === scriptId);
-      if (!current) return false;
-      current.fullReviews.push(result);
-      current.updatedAt = result.createdAt;
-      return true;
-    });
+    const savedResult = practiceScriptActions.saveReview(context, result);
     if (savedResult) renderFullScriptReview(result);
   } catch (error) {
+    if (practiceScriptActions.discardIfStale(context)) return;
     toast(`${ui('全文檢查失敗', 'Full review failed')}: ${error.message}`);
   } finally {
     button.disabled = false;
@@ -2345,6 +2336,7 @@ async function toggleScriptRecording(paragraphId){if(state.scriptRecorder){state
 async function transcribeScriptParagraph(blob, paragraphId, project) {
   const scriptId = state.currentScriptId,
     paragraph = paragraphById(paragraphId);
+  const context = practiceScriptActions.capture(scriptId, paragraphId);
   if (!paragraph) return;
   toast(ui('正在轉錄這一段⋯', 'Transcribing this paragraph…'));
   const startedAt = Date.now();
@@ -2376,19 +2368,12 @@ async function transcribeScriptParagraph(blob, paragraphId, project) {
     if (!response.ok) throw new Error(transcriptionError);
     const raw = String(data.text || data.transcript || data.output_text || '').trim(),
       text = project.smartCorrection === false ? raw : await polishTranscriptWithAgent(raw, project);
-    const savedResult = practiceRepository.legacy.withDraft(saved => {
-      const script = saved.scripts.find(item => item.id === scriptId),
-        target = script?.paragraphs.find(item => item.id === paragraphId);
-      if (!target) return false;
-      target.text = target.text.trim() ? `${target.text.trim()}\n${text}` : text;
-      target.updatedAt = new Date().toISOString();
-      script.updatedAt = target.updatedAt;
-      return true;
-    });
+    const savedResult = practiceScriptActions.appendTranscription(context, text);
     if (!savedResult) return;
     renderScriptParagraphs();
     toast(ui('段落轉錄完成', 'Paragraph transcription complete'));
   } catch (error) {
+    if (practiceScriptActions.discardIfStale(context)) return;
     toast(`${ui('轉錄失敗', 'Transcription failed')}: ${error.message}`);
   }
 }
