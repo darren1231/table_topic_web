@@ -170,3 +170,17 @@ test('remote restore validates before writing, publishes its new root and does n
   assert.equal(f.repository.getReadOnlySnapshot().history[0].id, 'remote');
   assert.equal(f.syncs.length, 0);
 });
+
+test('history commits reuse frozen untouched collections and preserve root on write failure', () => {
+  const f = fixture(), before = f.repository.getReadOnlySnapshot();
+  f.repository.addHistory({ id: 'shared' });
+  const after = f.repository.getReadOnlySnapshot();
+  assert.equal(after.scripts, before.scripts);
+  assert.equal(after.reviewCards, before.reviewCards);
+  assert.notEqual(after.history, before.history);
+  assert.equal(before.history.length, 0);
+  f.fail(true);
+  assert.throws(() => f.repository.addHistory({ id: 'failed' }), /quota/);
+  assert.equal(f.repository.getReadOnlySnapshot(), after);
+  assert.equal(f.syncs.length, 1);
+});

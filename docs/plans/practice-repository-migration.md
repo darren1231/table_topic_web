@@ -44,3 +44,5 @@
 - 舊講稿非同步橋接：PracticeScriptActions.saveAnalysis、saveReview、appendTranscription；內部只在驗證 context 後同步 withDraft。
 
 其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。
+
+- 領域動作只複製變動的集合；未變動的深凍結分支安全共用。legacy.withDraft 仍以完整 draft 提供過渡期隔離。

@@ -21,9 +21,9 @@
       freeze(next); write(raw); root = next; serializedRoot = raw;
       if (sync) { try { scheduleSync(root); } catch {} }
     }
-    function change(action) {
+    function change(collection, action) {
       idle();
-      const next = clone(root), result = action(next);
+      const next = { ...root, [collection]: root[collection].slice() }, result = action(next);
       publish(next);
       return clone(result);
     }
@@ -77,9 +77,9 @@
       restoreRemote(value) { publish(replacement(value), false); generation++; },
       addHistory(entry) {
         const value = clone(entry); checkEntry('history', value);
-        change(next => { next.history.unshift(value); });
+        change('history', next => { next.history.unshift(value); });
       },
-      clearHistory() { change(next => { next.history = []; }); },
+      clearHistory() { change('history', next => { next.history = []; }); },
       addReviewCard(entry) {
         const value = clone(entry); checkEntry('reviewCards', value);
         const text = value => typeof value === 'string' ? value.trim().normalize('NFC') : '';
@@ -89,7 +89,7 @@
         if (match) {
           return { status: match.status === 'trashed' ? 'trashed' : 'duplicate', card: clone(match) };
         }
-        change(next => { next.reviewCards.push(value); });
+        change('reviewCards', next => { next.reviewCards.push(value); });
         return { status: 'added', card: clone(value) };
       },
       appendUsage(entry) {
@@ -99,7 +99,7 @@
             throw new Error('Invalid apiUsage entry');
           }
         }
-        change(next => { next.apiUsage.unshift(value); next.apiUsage = next.apiUsage.slice(0, 2000); });
+        change('apiUsage', next => { next.apiUsage.unshift(value); next.apiUsage = next.apiUsage.slice(0, 2000); });
       }
     };
   }
