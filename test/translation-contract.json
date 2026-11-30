@@ -1,0 +1,17 @@
+{
+  "request": {
+    "kind": "translation",
+    "text": "Could you send me the notes tomorrow?",
+    "targetLanguage": "en-US",
+    "explanationLocale": "zh-TW"
+  },
+  "result": {
+    "version": 1,
+    "targetLanguage": "en-US",
+    "variants": [
+      { "style": "formal", "text": "Would you be able to send me the notes tomorrow?", "note": "適合禮貌正式的請求。" },
+      { "style": "conversational", "text": "Could you send me the notes tomorrow?", "note": "適合日常對話。" },
+      { "style": "concise", "text": "Please send the notes tomorrow.", "note": "適合簡短訊息。" }
+    ]
+  }
+}

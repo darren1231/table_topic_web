@@ -46,7 +46,7 @@ test('system provider selection uses authentication rather than sync mode and do
 test('system response classification uses fixed message keys and falls back only for credit exhaustion', () => {
   assert.deepEqual(api().interpretResponse(200), { ok: true, code: null, messageKey: null, fallbackToBuiltin: false });
   const cases = [[401, 'unauthorized', 'signInAgain'], [402, 'credit_exhausted', 'creditExhausted'],
-    [400, 'invalid_input', 'invalidInput'], [502, 'upstream_error', 'serviceError'],
+    [400, 'invalid_input', 'invalidInput'], [422, 'invalid_translation_result', 'invalidTranslationResult'], [502, 'upstream_error', 'serviceError'],
     [503, 'configuration_error', 'unavailable'], [0, 'network_error', 'networkError']];
   for (const [status, code, key] of cases) {
     assert.deepEqual(api().interpretResponse(status), {
@@ -129,4 +129,15 @@ test('system client rejects network and malformed successes instead of inventing
       return true;
     });
   }
+});
+
+test('translation client sends only its public contract and validates the server response', async () => {
+  const calls = []; const result = require('./translation-contract.json').result;
+  const client = api().createClient({ getAccessToken: async () => 'member-token',
+    fetch: async (url, init) => { calls.push({ url, init });
+      return Response.json({ translation: result, usage: { inputTokens: 1, outputTokens: 2 }, cost: 0.1, balance: null, checkIn: null }); } });
+  const response = await client.translate({ text: 'Hello', targetLanguage: 'en-US', explanationLocale: 'zh-TW' });
+  assert.deepEqual(response.translation, result);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { kind: 'translation', text: 'Hello', targetLanguage: 'en-US', explanationLocale: 'zh-TW' });
+  assert.equal(calls[0].url, '/api/ai/respond');
 });

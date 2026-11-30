@@ -12,6 +12,7 @@ const env = { USAGE_SIGNING_SECRET: fakeSigningSecret,
 const authorization = fakeAuthorization;
 const body = { instructions: 'Coach the speaker', input: 'My practice answer', kind: 'analysis' };
 const usage = { input_tokens: 1_000_000, output_tokens: 500_000 };
+const translationFixture = require('./translation-contract.json');
 const handleRespond = args => require('../api/_lib/respond.js').handleRespond(args);
 
 function request(value = body, options = {}) {
@@ -73,6 +74,41 @@ test('respond adds bonus credit before quota checks and retains it after account
   for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) {
     const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit }] });
     assert.equal((await bad.run()).status, 503); assert.equal(aiCalls(bad).length, 0);
+  }
+});
+
+test('translation validates output after recording cost and always returns the fixed validation error', async () => {
+  const good = JSON.stringify(translationFixture.result);
+  const valid = fixture({ openaiBody: { output_text: good, usage } });
+  const validResponse = await valid.run(request(translationFixture.request));
+  assert.equal(validResponse.status, 200);
+  assert.deepEqual((await validResponse.json()).translation, translationFixture.result);
+  assert.equal(aiCalls(valid).length, 1);
+  assert.equal(records(valid)[0].body.p_kind, 'translation');
+  assert.equal(records(valid)[0].body.p_status, 'success');
+  assert.deepEqual((await validResponse.json().catch(() => ({}))).checkIn, undefined);
+  for (const output_text of ['not json', JSON.stringify({ ...translationFixture.result, version: 2 })]) {
+    const f = fixture({ openaiBody: { output_text, usage } });
+    const response = await f.run(request(translationFixture.request));
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'invalid_translation_result' });
+    assert.equal(records(f).length, 1);
+    assert.equal(records(f)[0].body.p_status, 'success');
+  }
+});
+
+test('translation rejects invalid requests, unauthenticated users and exhausted credit before OpenAI', async () => {
+  for (const [req, options, status] of [
+    [request({ ...translationFixture.request, text: '??'.repeat(301) }), {}, 400],
+    [request({ ...translationFixture.request, targetLanguage: 'fr' }), {}, 400],
+    [request({ ...translationFixture.request, model: 'evil-model' }), {}, 400],
+    [request(translationFixture.request, { headers: { Authorization: '' } }), {}, 401],
+    [request(translationFixture.request), { spent: '1' }, 402],
+  ]) {
+    const f = fixture(options);
+    assert.equal((await f.run(req)).status, status);
+    assert.equal(aiCalls(f).length, 0);
+    assert.equal(records(f).length, 0);
   }
 });
 
