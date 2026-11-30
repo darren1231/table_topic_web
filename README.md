@@ -161,6 +161,7 @@ npm run e2e
    3. `supabase/migrations/0002_fix_admin_email_type.sql`
    4. 先依[簽章密碼與部署順序](#簽章密碼與部署順序)設定 Vercel，再執行 `supabase/migrations/0003_signed_usage_and_tokens.sql` 並插入資料庫簽章密碼。
    5. `supabase/migrations/0004_user_feedback.sql`（只執行一次）。
+   6. `supabase/migrations/0005_translation_usage_kind.sql`（可重複執行；操作與檢查見[翻譯用量資料庫升級](#翻譯用量資料庫升級)）。
 3. 把管理員 email 加入 `public.app_admins`（[管理員後台](#管理員後台)）。
 4. 在 Google Cloud 建立 OAuth client，並在 Supabase 開啟 Google 登入。
 5. 在 Supabase 的 URL Configuration 加入正式網址與 Preview 網址。
@@ -219,6 +220,50 @@ npm run e2e
 
 Vercel 部署**不會自動執行 migration**。切換期間，舊伺服器遇到新的簽章記帳函式時，可能仍回傳 AI 結果但無法記帳；新版伺服器若先於 `0003` 上線，會因舊版餘額回應缺少 `bonus_credit` 而暫時拒絕 AI 請求。請接續完成 SQL、密碼與新版部署三者。
 
+### 翻譯用量資料庫升級
+
+已完成 0001–0004 的網站，請先執行 0005，再部署會送出 `translation` 的 API（PR5），最後才開放翻譯入口（PR6）。
+Preview／Production 若共用 Supabase 專案，也必須遵守此順序；Vercel 不會自動執行 migration。
+順序錯誤可能讓模型已產生費用、記帳卻遭資料庫拒絕；API 回傳成功不代表記帳成功。
+
+1. 登入 [Supabase Dashboard](https://supabase.com/dashboard)，開啟網站實際使用的專案，確認專案名稱／Project Ref。
+2. 左側選 **SQL Editor**，新增查詢（**New query**）。使用專案資料庫擁有者的預設執行角色 `postgres`。
+3. 開啟 [`0005_translation_usage_kind.sql`](supabase/migrations/0005_translation_usage_kind.sql)，複製整個檔案，從註解、`begin;` 到最後的 `commit;` 全部貼入。
+   不用填入或更換簽章密碼，也不要重跑 0001–0004。按 **Run**，確認沒有紅色錯誤。
+4. 另開查詢，貼上以下只讀 SQL 並按 **Run**。它不寫入用量、不打卡，也不會讀出簽章密碼。
+
+<!-- translation-usage-verification -->
+```sql
+select conname, convalidated,
+  pg_get_constraintdef(oid) as definition
+from pg_constraint
+where conrelid = 'public.ai_usage'::regclass
+  and conname = 'ai_usage_kind_check';
+
+select p.oid::regprocedure::text as function_signature,
+  p.prorettype::regtype::text as return_type,
+  p.prosecdef as security_definer, p.proconfig as settings,
+  position('''translation''' in p.prosrc) > 0 as rpc_accepts_translation,
+  position('if p_kind = ''analysis'' and p_status = ''success'' then' in p.prosrc) > 0 as analysis_only_check_in,
+  has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated_can_execute,
+  has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute
+from pg_proc as p
+where p.pronamespace = 'public'::regnamespace
+  and p.proname = 'record_ai_usage';
+```
+
+5. 第一組應只有一列：`convalidated = true`，`definition` 包含原有五種用途與 `translation`。
+   第二組也應只有一列：`return_type = jsonb`、`security_definer = true`、`settings` 包含 `search_path=""`，
+   `rpc_accepts_translation`、`analysis_only_check_in`、`authenticated_can_execute` 均為 `true`，`anon_can_execute = false`。
+   如果缺列、出現多列或值不同，先停止部署 API，保留錯誤內容交給維護者檢查。
+6. 檢查成功後才部署 PR5 的 API；部署後驗證實際用量，再開放 PR6 入口。這個 PR 只準備資料庫，尚未提供翻譯 API 或畫面。
+
+0005 同一交易內替換 CHECK 與簽章記帳函式，任一步失敗會整筆回滾；成功後可重跑，既有資料與簽章密碼不變。
+舊 API 仍可記帳，只有成功的 `analysis` 打卡；`translation` 成功或失敗均不打卡、不寫入漏簽扣點。
+已有 `translation` 紀錄後，不能把 CHECK 回退成舊白名單，否則現有資料不符合限制，回退會失敗。
+需要回退應用時保留 0005 的資料庫擴充；不要刪除使用紀錄來配合回退。
+SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/docs/guides/database/overview)。
+
 ### Supabase 設定
 
 #### 1. 建立專案
@@ -232,13 +277,14 @@ Vercel 部署**不會自動執行 migration**。切換期間，舊伺服器遇�
 
 #### 2. 建立資料表
 
-在 **SQL Editor** 依序執行以下五個檔案，每次都貼上完整內容後按 **Run**：
+在 **SQL Editor** 依序執行以下六個檔案，每次都貼上完整內容後按 **Run**：
 
 1. [`supabase.sql`](supabase.sql)：同步用的 `user_data` 與 RLS。
 2. [`supabase/migrations/0001_ai_usage.sql`](supabase/migrations/0001_ai_usage.sql)：AI 用量 `ai_usage`、管理員名單 `app_admins` 與資料庫函式。
 3. [`supabase/migrations/0002_fix_admin_email_type.sql`](supabase/migrations/0002_fix_admin_email_type.sql)：後台查詢的型別修正，可以安全地重複執行。
 4. [`supabase/migrations/0003_signed_usage_and_tokens.sql`](supabase/migrations/0003_signed_usage_and_tokens.sql)：簽章記帳、代幣帳本、打卡、補簽、兌換與管理員代幣查詢。執行後還要依[簽章密碼與部署順序](#簽章密碼與部署順序)插入簽章密碼。
 5. [`supabase/migrations/0004_user_feedback.sql`](supabase/migrations/0004_user_feedback.sql)：回饋資料表、每日送出上限、個人回饋查詢、管理員分類與 issue 預約函式。依賴前面的 migration，只執行一次；不要重跑整份檔案。
+6. [`supabase/migrations/0005_translation_usage_kind.sql`](supabase/migrations/0005_translation_usage_kind.sql)：擴充翻譯記帳用途，保留既有簽章與打卡條件；可重複執行。依[翻譯用量資料庫升級](#翻譯用量資料庫升級)檢查成功後，才能部署會送出翻譯的新 API。
 
 部署網站**不會**自動執行這些 SQL。請勿關閉 RLS，也不要建立讓 `anon` 讀取全部資料的 policy。
 
