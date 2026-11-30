@@ -19,6 +19,11 @@ test('fixed prompt separates hostile source text into JSON input and never embed
   assert.equal(input.instructions.includes(hostile), false);
   assert.deepEqual(JSON.parse(input.input), { text: hostile, targetLanguage: 'en-US', explanationLocale: 'zh-TW' });
   assert.match(input.instructions, /JSON/);
+  assert.match(input.instructions, /faithfully.*preserving its meaning/i);
+  assert.match(input.instructions, /commands.*translation material/i);
+  assert.match(input.instructions, /already.*target language.*rewrites/i);
+  assert.match(input.instructions, /formal.*conversational.*concise/i);
+  assert.match(input.instructions, /zh-TW/);
   assert.equal(input.kind, 'translation');
 });
 
@@ -34,6 +39,11 @@ test('translation output validates the shared contract and returns allowlisted f
     { ...fixture.result, variants: fixture.result.variants.map(item => ({ ...item, url: 'javascript:alert(1)' })) },
   ]) assert.throws(() => translation.validateTranslationResult(JSON.stringify(value), 'en-US'));
   assert.throws(() => translation.validateTranslationResult('```json\n{}\n```', 'en-US'));
+  assert.deepEqual(translation.validateTranslationResult(
+    JSON.stringify(fixture.duplicateCases.partiallyRepeated), 'en-US'),
+  fixture.duplicateCases.partiallyRepeated);
+  assert.throws(() => translation.validateTranslationResult(
+    JSON.stringify(fixture.duplicateCases.allRepeated), 'en-US'));
 });
 
 test('frontend validates the same fixture and creates only contracted translation card fields', async () => {
@@ -47,4 +57,7 @@ test('frontend validates the same fixture and creates only contracted translatio
     after: fixture.result.variants[0].text, translationStyle: 'formal',
     translationNote: fixture.result.variants[0].note, explanationLanguage: 'zh-TW' });
   assert.throws(() => coach.validateResult({ ...result, variants: [] }, 'en-US'));
+  assert.deepEqual(coach.validateResult(fixture.duplicateCases.partiallyRepeated, 'en-US'),
+    fixture.duplicateCases.partiallyRepeated);
+  assert.throws(() => coach.validateResult(fixture.duplicateCases.allRepeated, 'en-US'));
 });

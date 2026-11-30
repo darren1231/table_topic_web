@@ -5,7 +5,7 @@ const { readConfig } = require('./config.js');
 const supabaseDefaults = require('./supabase-defaults.js');
 const { calculateCost, getCreditBalance, getAiCreditBalance } = require('./billing.js');
 const { validateRespondInput } = require('./validation.js');
-const { validateTranslationResult } = require('./translation.js');
+const { validateTranslationResult, translationSchema } = require('./translation.js');
 const { sanitizeErrorMessage } = require('./errors.js');
 
 function responseUsage(raw, required) {
@@ -55,28 +55,36 @@ async function handleRespond({ request, env, fetch, logger = console }) {
   let userId;
   try { userId = subjectFromVerifiedToken(credential[1]); }
   catch { return json({ error: 'unauthorized' }, 401); }
+  if (balance.exhausted) return json({ error: 'credit_exhausted' }, 402);
   let input;
   try {
     input = validateRespondInput(await request.json());
   } catch {
     return json({ error: 'invalid_input' }, 400);
   }
-  if (balance.exhausted) return json({ error: 'credit_exhausted' }, 402);
-
   const startedAt = Date.now();
   let text = '', translation = null, usage = { inputTokens: 0, outputTokens: 0 }, cost = 0;
   let translationInvalid = false;
   let status = 'success', error = '';
   timing.start('openai');
   try {
+    const upstreamBody = {
+      model: config.text.model, instructions: input.instructions, input: input.input,
+      store: false, max_output_tokens: 8000,
+    };
+    if (input.kind === 'translation') {
+      upstreamBody.text = {
+        format: {
+          type: 'json_schema', name: 'translation_result', strict: true,
+          schema: translationSchema,
+        },
+      };
+    }
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       signal: AbortSignal.timeout(60_000),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({
-        model: config.text.model, instructions: input.instructions, input: input.input,
-        store: false, max_output_tokens: 8000,
-      }),
+      body: JSON.stringify(upstreamBody),
     });
     const data = await response.json();
     const candidateUsage = responseUsage(data?.usage, response.ok);

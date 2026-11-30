@@ -13,5 +13,25 @@
       { "style": "conversational", "text": "Could you send me the notes tomorrow?", "note": "適合日常對話。" },
       { "style": "concise", "text": "Please send the notes tomorrow.", "note": "適合簡短訊息。" }
     ]
+  },
+  "duplicateCases": {
+    "partiallyRepeated": {
+      "version": 1,
+      "targetLanguage": "en-US",
+      "variants": [
+        { "style": "formal", "text": "Please send the notes tomorrow.", "note": "Formal." },
+        { "style": "conversational", "text": "Please send the notes tomorrow.", "note": "Natural." },
+        { "style": "concise", "text": "Send the notes tomorrow.", "note": "Brief." }
+      ]
+    },
+    "allRepeated": {
+      "version": 1,
+      "targetLanguage": "en-US",
+      "variants": [
+        { "style": "formal", "text": "Please send the notes tomorrow.", "note": "Formal." },
+        { "style": "conversational", "text": "Please send the notes tomorrow.", "note": "Natural." },
+        { "style": "concise", "text": "Please send the notes tomorrow.", "note": "Brief." }
+      ]
+    }
   }
 }

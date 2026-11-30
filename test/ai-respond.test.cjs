@@ -84,6 +84,19 @@ test('translation validates output after recording cost and always returns the f
   assert.equal(validResponse.status, 200);
   assert.deepEqual((await validResponse.json()).translation, translationFixture.result);
   assert.equal(aiCalls(valid).length, 1);
+  const format = aiCalls(valid)[0].body.text?.format;
+  assert.equal(format?.type, 'json_schema');
+  assert.equal(format?.strict, true);
+  assert.equal(format?.name, 'translation_result');
+  assert.deepEqual(format?.schema.properties.version.enum, [1]);
+  assert.deepEqual(format?.schema.properties.targetLanguage.enum, ['zh-TW', 'en-US', 'ja-JP', 'ar']);
+  assert.equal(format?.schema.properties.variants.minItems, 3);
+  assert.equal(format?.schema.properties.variants.maxItems, 3);
+  assert.deepEqual(format?.schema.properties.variants.items.properties.style.enum,
+    ['formal', 'conversational', 'concise']);
+  assert.equal(format?.schema.properties.variants.items.properties.text.maxLength, 1200);
+  assert.equal(format?.schema.properties.variants.items.properties.note.maxLength, 200);
+  assert.equal(format?.schema.additionalProperties, false);
   assert.equal(records(valid)[0].body.p_kind, 'translation');
   assert.equal(records(valid)[0].body.p_status, 'success');
   assert.deepEqual((await validResponse.json().catch(() => ({}))).checkIn, undefined);
@@ -208,6 +221,17 @@ test('respond refuses exhausted and zero credit without calling OpenAI or record
   }
 });
 
+test('respond preserves exhausted-credit precedence over invalid input', async () => {
+  const f = fixture({ spent: '1' });
+  const response = await f.run(request({ kind: 'analysis', instructions: null, input: 42 }),
+    { AI_USER_CREDIT_USD: '1' });
+  assert.equal(response.status, 402);
+  assert.deepEqual(await response.json(), { error: 'credit_exhausted' });
+  assert.equal(f.calls.length, 1);
+  assert.equal(aiCalls(f).length, 0);
+  assert.equal(records(f).length, 0);
+});
+
 test('respond validates JSON, combined length and text-only kinds after auth and credit checks', async () => {
   const requests = [
     request({ ...body, input: 'x'.repeat(60_001) }), request({ ...body, kind: 'transcription' }),
@@ -301,6 +325,7 @@ test('respond ignores client models and uses the selected environment key with e
     assert.equal(response.status, 200);
     const call = aiCalls(f)[0];
     assert.deepEqual(call.body, { model: 'server-test-model', instructions: body.instructions, input: body.input, store: false, max_output_tokens: 8000 });
+    assert.equal(Object.hasOwn(call.body, 'text'), false);
     assert.equal(call.method, 'POST');
     assert.equal(call.headers.get('Authorization'), `Bearer ${environment === 'production' ? env.CHATGPT_PRODUCTION_KEY : env.CHATGPT_PREVIEW_KEY}`);
     assert.equal(call.headers.get('apikey'), null);

@@ -21,7 +21,7 @@
       seen.add(item.style);
       return { style: item.style, text: item.text.trim(), note: item.note.trim() };
     });
-    if (seen.size !== 3 || new Set(variants.map(item => item.text)).size !== 3) {
+    if (seen.size !== 3 || variants.every(item => item.text === variants[0].text)) {
       throw new Error('invalid_translation_result');
     }
     return { version: 1, targetLanguage, variants };
