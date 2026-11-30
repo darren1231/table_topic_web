@@ -90,13 +90,21 @@ test('translation validates output after recording cost and always returns the f
   assert.equal(format?.name, 'translation_result');
   assert.deepEqual(format?.schema.properties.version.enum, [1]);
   assert.deepEqual(format?.schema.properties.targetLanguage.enum, ['zh-TW', 'en-US', 'ja-JP', 'ar']);
-  assert.equal(format?.schema.properties.variants.minItems, 3);
-  assert.equal(format?.schema.properties.variants.maxItems, 3);
   assert.deepEqual(format?.schema.properties.variants.items.properties.style.enum,
     ['formal', 'conversational', 'concise']);
-  assert.equal(format?.schema.properties.variants.items.properties.text.maxLength, 1200);
-  assert.equal(format?.schema.properties.variants.items.properties.note.maxLength, 200);
-  assert.equal(format?.schema.additionalProperties, false);
+  const schema = format?.schema;
+  const inspect = node => {
+    for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems']) {
+      assert.equal(Object.hasOwn(node, key), false);
+    }
+    if (node.type === 'object') {
+      assert.equal(node.additionalProperties, false);
+      assert.deepEqual([...node.required].sort(), Object.keys(node.properties).sort());
+      Object.values(node.properties).forEach(inspect);
+    }
+    if (node.items) inspect(node.items);
+  };
+  inspect(schema);
   assert.equal(records(valid)[0].body.p_kind, 'translation');
   assert.equal(records(valid)[0].body.p_status, 'success');
   assert.deepEqual((await validResponse.json().catch(() => ({}))).checkIn, undefined);

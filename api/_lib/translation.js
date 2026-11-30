@@ -10,14 +10,12 @@ const translationSchema = {
     targetLanguage: { type: 'string', enum: [...languages] },
     variants: {
       type: 'array',
-      minItems: 3,
-      maxItems: 3,
       items: {
         type: 'object',
         properties: {
           style: { type: 'string', enum: [...styles] },
-          text: { type: 'string', minLength: 1, maxLength: 1200 },
-          note: { type: 'string', minLength: 1, maxLength: 200 },
+          text: { type: 'string' },
+          note: { type: 'string' },
         },
         required: ['style', 'text', 'note'],
         additionalProperties: false,
