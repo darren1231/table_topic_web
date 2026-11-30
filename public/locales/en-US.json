@@ -422,6 +422,7 @@
     "admin.questions": "Question generation",
     "admin.polish": "Transcript cleanup",
     "admin.transcription": "Transcription",
+    "admin.translation": "Translation",
     "admin.user": "User",
     "admin.allUsers": "All users",
     "admin.calls": "Calls",

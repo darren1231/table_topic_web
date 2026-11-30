@@ -33,7 +33,8 @@
       const date = new Date(value);
       return Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale()) : '—';
     };
-    const kindKeys = { agent: 'admin.agent', analysis: 'admin.analysis', questions: 'admin.questions', polish: 'admin.polish', transcription: 'admin.transcription' };
+    const kindKeys = { agent: 'admin.agent', analysis: 'admin.analysis', questions: 'admin.questions', polish: 'admin.polish',
+      transcription: 'admin.transcription', translation: 'admin.translation' };
     const option = (value, text) => { const node = document.createElement('option'); node.value = value; node.textContent = text; return node; };
     function row(values) {
       const node = document.createElement('tr');

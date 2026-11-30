@@ -428,6 +428,7 @@
     "admin.questions": "質問の生成",
     "admin.polish": "文字起こしの校正",
     "admin.transcription": "音声の文字起こし",
+    "admin.translation": "翻訳",
     "admin.user": "ユーザー",
     "admin.allUsers": "すべてのユーザー",
     "admin.calls": "呼び出し回数",

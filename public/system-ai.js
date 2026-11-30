@@ -13,7 +13,8 @@
     if (status >= 200 && status < 300) return { ok: true, code: null, messageKey: null, fallbackToBuiltin: false };
     const messages = {
       401: ['unauthorized', 'signInAgain'], 402: ['credit_exhausted', 'creditExhausted'],
-      400: ['invalid_input', 'invalidInput'], 502: ['upstream_error', 'serviceError'],
+      400: ['invalid_input', 'invalidInput'], 422: ['invalid_translation_result', 'invalidTranslationResult'],
+      502: ['upstream_error', 'serviceError'],
       503: ['configuration_error', 'unavailable'], 0: ['network_error', 'networkError'],
     };
     const [code, key] = messages[status] || messages[502];
@@ -52,7 +53,7 @@
           || typeof data.exhausted !== 'boolean') throw failure(interpretResponse(502));
         return data;
       }
-      if (!data || typeof data.text !== 'string' || !data.usage || typeof data.usage !== 'object'
+      if (!data || (body?.kind === 'translation' ? !data.translation : typeof data.text !== 'string') || !data.usage || typeof data.usage !== 'object'
         || typeof data.cost !== 'number' || !Number.isFinite(data.cost) || data.cost < 0) {
         throw failure(interpretResponse(502));
       }
@@ -62,6 +63,9 @@
       balance() { return send('/api/ai/balance', undefined, false, true); },
       respond({ instructions, input, kind = 'agent' }) {
         return send('/api/ai/respond', { instructions, input, kind }, true);
+      },
+      translate({ text, targetLanguage, explanationLocale }) {
+        return send('/api/ai/respond', { kind: 'translation', text, targetLanguage, explanationLocale }, true);
       },
       async transcribe({ file, prompt }) {
         if (isAudioTooLarge(file?.size)) throw failure({

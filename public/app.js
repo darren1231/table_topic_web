@@ -1049,7 +1049,8 @@ function filteredApiUsage() {
     now = Date.now(),
     month = new Date().toISOString().slice(0, 7);
   return (saved.apiUsage || []).filter(item => {
-    if (kind !== 'all' && (kind === 'agent' ? item.kind === 'transcription' : item.kind !== kind)) return false;
+    if (kind !== 'all' && (kind === 'agent'
+      ? item.kind === 'transcription' : item.kind !== kind)) return false;
     if (period === 'month') return item.createdAt?.startsWith(month);
     if (period === 'all') return true;
     return now - new Date(item.createdAt).getTime() <= Number(period) * 86400000;
