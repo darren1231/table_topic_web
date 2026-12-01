@@ -76,10 +76,10 @@
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
-| `public/practice-script-actions.js` | 提供講稿新增、修改、封存與刪除等資料動作 |
+| `public/practice-script-actions.js` | 記錄講稿分析、全文檢查與轉錄的 id、帳號及 generation；結果回來時丟棄過期工作，否則透過 repository 的 `withDraft` 提交 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
-| `public/backup-import.js` | 驗證備份並協調本機提交、回復與雲端待同步狀態 |
-| `public/practice-display.js` | 純資料轉換與練習紀錄顯示所需的格式化邏輯 |
+| `public/backup-import.js` | 協調已解析備份的本機多鍵提交、失敗回復及雲端待同步與重試 |
+| `public/practice-display.js` | 將舊版或不規則練習／AI 結果正規化為安全顯示資料，並在 `_displayOriginals` 保留被修正的原值 |
 | `public/translate-ui.js` | 管理隨處翻譯頁的輸入、非同步狀態、結果與複習卡操作 |
 | `public/translation-coach.js` | 驗證翻譯結果契約並建立複習卡草稿，不處理 DOM 或網路 |
 | `public/navigation.js` | 依網址 hash 切換頁面，並保留 OAuth 登入回呼網址 |
