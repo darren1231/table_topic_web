@@ -72,6 +72,11 @@
           <span class="entry-copy"><strong>演講練習</strong><span>整理講稿、反覆演練，讓上台更有把握。</span></span>
           <span class="entry-arrow" aria-hidden="true">→</span>
         </button>
+        <button class="entry-card translate-entry-card" id="translateEntry" type="button" data-nav="translate">
+          <span class="entry-icon" aria-hidden="true">🌐</span>
+          <span class="entry-copy"><strong>隨處翻譯</strong><span>輸入一句話，看看三種不同的表達方式。</span></span>
+          <span class="entry-arrow" aria-hidden="true">→</span>
+        </button>
         <button class="entry-card review-entry-card" type="button" data-practice-flow="review">
           <span class="entry-icon" aria-hidden="true">↻</span>
           <span class="entry-copy"><strong>今日複習</strong><span>趁記憶正好，把值得保留的說法練熟。</span></span>
@@ -79,6 +84,36 @@
           <span class="entry-arrow" aria-hidden="true">→</span>
         </button>
       </section>
+    </main>
+
+    <main id="translateView" class="app-view hidden">
+      <section class="page-hero compact-hero">
+        <button class="back-button" type="button" data-nav="home">← <span>返回首頁</span></button>
+        <p class="eyebrow">ANYWHERE TRANSLATION</p>
+        <h1>隨處翻譯</h1>
+        <p>寫下一句話，取得正式、自然口語與簡潔三種說法。</p>
+      </section>
+      <section class="translation-panel">
+        <label for="translateText">輸入一句話</label>
+        <textarea id="translateText" maxlength="600" rows="5" aria-describedby="translateCount"></textarea>
+        <div class="translation-controls">
+          <label for="translateTarget">目標語言</label>
+          <select id="translateTarget">
+            <option value="zh-TW">中文</option>
+            <option value="en-US">English</option>
+            <option value="ja-JP">日本語</option>
+            <option value="ar">العربية</option>
+          </select>
+          <span id="translateCount" aria-live="polite"></span>
+          <button class="primary" id="translateButton" type="button">翻譯</button>
+        </div>
+        <p id="translateStatus" class="translation-status" role="status" aria-live="polite"></p>
+        <div class="translation-actions">
+          <button class="secondary hidden" id="translateSignIn" type="button">登入以繼續</button>
+          <button class="secondary hidden" id="translateCredits" type="button">兌換代幣</button>
+        </div>
+      </section>
+      <section class="translation-results" id="translateResults" aria-live="polite"></section>
     </main>
 
     <main id="guideView" class="app-view hidden">
@@ -212,7 +247,13 @@
     <main id="reviewView" class="app-view hidden">
       <section class="page-hero compact-hero"><button class="back-button" data-nav="home">← <span>返回首頁</span></button><p class="eyebrow">SPACED REVIEW</p><h1>今日複習</h1><p>先回想更好的說法，再揭曉並評估自己的熟練程度。</p></section>
       <section class="review-summary" id="reviewSummary"></section>
-      <div class="language-tabs" id="reviewLanguageFilter"><button class="active" data-language="all">全部</button><button data-language="zh-TW">中文</button><button data-language="en-US">English</button></div>
+      <div class="language-tabs" id="reviewLanguageFilter">
+        <button class="active" data-language="all">全部</button>
+        <button data-language="zh-TW">中文</button>
+        <button data-language="en-US">English</button>
+        <button data-language="ja-JP">日本語</button>
+        <button data-language="ar">العربية</button>
+      </div>
       <section class="review-session" id="reviewSession"></section>
       <section class="review-library"><div class="section-heading"><div><span class="step">⌁</span><h2>複習資料庫</h2></div><span id="libraryResultCount" class="library-result-count"></span></div>
         <div class="library-toolbar">
@@ -371,6 +412,7 @@
   <script src="speech-utils.js" defer></script>
   <script src="practice-stats.js" defer></script>
   <script src="review-cards.js" defer></script>
+  <script src="review-card-presentation.js" defer></script>
   <script src="practice-display.js" defer></script>
   <script src="practice-data.js" defer></script>
   <script src="practice-repository.js" defer></script>
@@ -381,6 +423,9 @@
   <script src="wake-lock.js" defer></script>
   <script src="recording-session.js" defer></script>
   <script src="system-ai.js" defer></script>
+  <script src="translation-coach.js" defer></script>
+  <script src="navigation.js" defer></script>
+  <script src="translate-ui.js" defer></script>
   <script src="token-ui.js" defer></script>
   <script src="usage-stats.js" defer></script>
   <script src="feedback-ui.js" defer></script>

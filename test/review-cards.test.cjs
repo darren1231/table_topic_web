@@ -57,6 +57,12 @@ test('library filtering combines language and status and searches the existing t
   assert.deepEqual(api().filteredLibraryCards(cards, filters({ librarySearch: 'no match' })), []);
 });
 
+test('library search includes translation explanations', () => {
+  const card = { id: 'translation', status: 'active', language: 'ja-JP', dueAt: '2026-11-10T04:00:00Z',
+    createdAt: '2026-11-10T04:00:00Z', translationNote: 'Polite wording for a formal request.' };
+  assert.deepEqual(ids(api().filteredLibraryCards([card], filters({ librarySearch: 'formal request' }))), ['translation']);
+});
+
 test('library date filters include both bounds and use the selected date field', () => {
   assert.deepEqual(ids(api().filteredLibraryCards(cards, filters({ libraryStatus: 'all', libraryDateFrom: '2026-11-02', libraryDateTo: '2026-11-03' }))), ['b', 'c']);
   assert.deepEqual(ids(api().filteredLibraryCards(cards, filters({ libraryStatus: 'all', libraryDateType: 'lastReviewedAt',

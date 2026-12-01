@@ -78,6 +78,17 @@ test('trashed duplicate is returned without adding or silently restoring it', ()
   assert.equal(f.syncs.length, 1);
 });
 
+test('restoreReviewCard restores a trashed duplicate and clears deletion metadata', () => {
+  const f = fixture();
+  f.repository.addReviewCard(card({ status: 'trashed', previousStatus: 'archived', deletedAt: '2026-11-01T00:00:00Z' }));
+  const restored = f.repository.restoreReviewCard('translation');
+  assert.equal(restored.status, 'restored');
+  assert.equal(restored.card.status, 'archived');
+  assert.equal(restored.card.deletedAt, undefined);
+  assert.equal(restored.card.previousStatus, undefined);
+  assert.equal(f.repository.getSnapshot().reviewCards.length, 1);
+});
+
 
 
 

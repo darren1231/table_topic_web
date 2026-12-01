@@ -76,3 +76,35 @@
 .feedback-card{width:min(650px,calc(100vw - 28px))}.feedback-card textarea{resize:vertical;min-height:120px}.feedback-context{display:flex;align-items:center;gap:10px;margin-top:16px}.feedback-context input{accent-color:var(--green);flex-shrink:0}.feedback-history{margin-top:24px;border-top:1px solid var(--line)}.feedback-item{display:grid;gap:8px;padding:16px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.feedback-item span,.feedback-item small{color:var(--muted)}.feedback-item p{white-space:pre-wrap;margin:0;line-height:1.65}.feedback-card [role=status]{overflow-wrap:anywhere}
 .feedback-bulk-actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}#adminFeedbackDetail{margin:20px 0;padding:20px;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}#adminFeedbackContext dd{margin:4px 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.feedback-full-text{white-space:pre-wrap;line-height:1.7}#adminFeedbackRows .text-button{white-space:normal;min-width:140px;max-width:280px;text-align:start;overflow-wrap:anywhere}
 .feedback-issue-labels{min-width:0;margin:18px 0;border:1px solid var(--line);border-radius:12px;padding:12px}.feedback-issue-labels>div{display:flex;gap:12px;flex-wrap:wrap}.feedback-issue-labels label{display:flex;align-items:center;gap:6px}#feedbackIssueDialog textarea{resize:vertical}#feedbackIssueMessage{overflow-wrap:anywhere}
+.translation-source-badge {
+  display: inline-flex; align-items: center; border-radius: 99px;
+  background: #e8eee9; color: var(--green); padding: 3px 8px;
+  font-size: 11px; font-weight: 700;
+}
+.translation-review-meta { margin: 8px 0; color: var(--green); font-size: 13px; font-weight: 700; }
+.translation-note {
+  margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--green);
+  background: #f3f6f2; border-radius: 8px;
+}
+.translation-note p { margin: 5px 0 0; }
+.translation-library-note { grid-column: 1 / -1; }
+.library-detail-grid .translation-note { grid-column: 1 / -1; }
+.translation-panel, .translation-result-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  padding: 20px; margin: 18px 0;
+}
+.translation-panel > label { display: block; font-weight: 700; margin-bottom: 8px; }
+.translation-panel textarea { width: 100%; resize: vertical; min-height: 120px; }
+.translation-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.translation-controls label { font-weight: 700; }
+.translation-controls select { min-width: 150px; }
+.translation-controls #translateCount { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
+.translation-status { min-height: 24px; color: var(--muted); }
+.translation-actions { display: flex; gap: 10px; }
+.translation-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.translation-result-card { margin: 0; }
+.translation-result-card h2 { font-size: 18px; }
+.translation-result-text { white-space: pre-wrap; line-height: 1.7; }
+.translation-result-note { color: var(--muted); font-size: 14px; }
+.translation-save-error { color: var(--danger, #a33); }
+@media(max-width:760px) { .translation-results { grid-template-columns: 1fr; } }

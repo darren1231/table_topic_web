@@ -1,4 +1,5 @@
 const { InputError } = require('./errors.js');
+const { validateTranslationInput, buildTranslationPrompt } = require('./translation.js');
 
 const RESPOND_KINDS = new Set(['agent', 'analysis', 'questions', 'polish']);
 const MAX_TEXT_CHARACTERS = 60_000;
@@ -22,6 +23,10 @@ function validateCharacterLimit(texts, limit) {
 
 function validateRespondInput(body) {
   validateBody(body);
+  if (body.kind === 'translation') {
+    const translation = validateTranslationInput(body);
+    return buildTranslationPrompt(translation);
+  }
   const { instructions, input, kind } = body;
   if (!RESPOND_KINDS.has(kind) || typeof instructions !== 'string' || typeof input !== 'string') throw new InputError();
   // Count Unicode code points, including emoji, without allocating a combined copy.

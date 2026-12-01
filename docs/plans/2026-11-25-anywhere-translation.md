@@ -104,20 +104,20 @@
 - 新 API 若早於 DB，可能模型已付費但 RPC 記帳失敗；HTTP 200 不是成功上線的充分證據。
 - 開入口前驗證 ai_usage、成本與餘額，以及 token ledger 沒有翻譯打卡；回退應用時保留已擴充 DB。
 
-## PR 與 commit：計畫，依序各自開 PR
+## PR 與 commit：原計畫與實際狀態
 
-共 6 個 PR、8 個工作項目 commit；若 F05／F06 已另案合併則不重做，剩 4 PR／6 commit。
+原規劃分 6 個 PR、8 個工作項目；F06、F05、repository 與資料庫 migration 已分別完成，翻譯 API 與畫面合併於 PR #59。
 
-| PR／commit | 工作項目 | TDD／驗收重點 |
+| PR／commit | 工作項目 | TDD／驗收重點 | 狀態 |
 | --- | --- | --- |
-| PR1／C1 | F06 驗證 | 無效項目、空 projects、activeId、合法舊格式、translation 選填欄位、無效匯入零寫入 |
-| PR2／C2 | F05 提交 | 本機部分寫入失敗、記憶體一致、雲端拒絕／逾時、重試、同步不回寫舊資料 |
-| PR3／C3 | 最小 repository | 唯一 root、新舊入口互見、不丟其他集合、失敗不發布、snapshot 隔離、去重 |
-| PR4／C4 | DB migration 與部署文件 | 舊 chain 升級、舊 kind、簽章／nonce、translation 不打卡、analysis 不退化 |
-| PR5／C5 | 翻譯 API／client／純契約 | 字數邊界、語言白名單、固定 prompt、格式錯誤仍記費、401／402 不進模型 |
-| PR5／C6 | 用量與顯示 | admin 篩選、文字總額、未知餘額、不顯示翻譯打卡、四語 key |
-| PR6／C7 | 複習相容 | 語言不丟失、目標與風格、escaping、卡片生命週期、備份／雲端往返 |
-| PR6／C8 | 畫面與組裝 | hash／OAuth、登入／額度、重複點擊、舊結果、保存重試、dispose、翻譯到複習 e2e |
+| PR1／C1 | F06 驗證 | 無效項目、空 projects、activeId、合法舊格式、translation 選填欄位、無效匯入零寫入 | 已完成，PR #54 |
+| PR2／C2 | F05 提交 | 本機部分寫入失敗、記憶體一致、雲端拒絕／逾時、重試、同步不回寫舊資料 | 已完成，PR #55 |
+| PR3／C3 | 最小 repository | 唯一 root、新舊入口互見、不丟其他集合、失敗不發布、snapshot 隔離、去重 | 已完成，PR #57 |
+| PR4／C4 | DB migration 與部署文件 | 舊 chain 升級、舊 kind、簽章／nonce、translation 不打卡、analysis 不退化 | 已完成，PR #58 |
+| PR5／C5 | 翻譯 API／client／純契約 | 字數邊界、語言白名單、固定 prompt、格式錯誤仍記費、401／402 不進模型 | 已完成，併入 PR #59（待合併） |
+| PR5／C6 | 用量與顯示 | admin 篩選、文字總額、未知餘額、不顯示翻譯打卡、四語 key | 已完成，併入 PR #59（待合併） |
+| PR6／C7 | 複習相容 | 語言不丟失、目標與風格、escaping、卡片生命週期、備份／雲端往返 | 已完成，併入 PR #59（待合併） |
+| PR6／C8 | 畫面與組裝 | hash／OAuth、登入／額度、重複點擊、舊結果、保存重試、dispose、翻譯到複習 e2e | 已完成，併入 PR #59（待合併） |
 
 每項先寫公開介面的失敗案例，再最小實作使其通過；執行 npm test 與受影響 e2e，翻譯品質另做人工驗收。
 只 git add 明確路徑，每項一個 commit；本次 PR1 的規格文件獨立一個文件 commit，F06 修正另個 commit。

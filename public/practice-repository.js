@@ -92,6 +92,20 @@
         change('reviewCards', next => { next.reviewCards.push(value); });
         return { status: 'added', card: clone(value) };
       },
+      restoreReviewCard(id) {
+        return change('reviewCards', next => {
+          const index = next.reviewCards.findIndex(item => item.id === id);
+          if (index < 0) return { status: 'unchanged' };
+          const card = { ...next.reviewCards[index] };
+          if (!card || card.status !== 'trashed') return { status: 'unchanged', card };
+          next.reviewCards[index] = card;
+          card.status = ['active', 'archived'].includes(card.previousStatus) ? card.previousStatus : 'active';
+          delete card.deletedAt;
+          delete card.previousStatus;
+          card.updatedAt = new Date().toISOString();
+          return { status: 'restored', card };
+        });
+      },
       appendUsage(entry) {
         const value = clone(entry); checkEntry('apiUsage', value);
         for (const key of ['inputTokens', 'outputTokens', 'audioSeconds', 'inputRate', 'outputRate', 'estimatedCost', 'durationMs']) {

@@ -19,6 +19,7 @@ require('./ai-validation.test.cjs');
 require('./ai-errors.test.cjs');
 require('./supabase-defaults.test.cjs');
 require('./ai-respond.test.cjs');
+require('./translation.test.cjs');
 require('./ai-transcribe.test.cjs');
 require('./ai-balance.test.cjs');
 require('./usage-stats.test.cjs');

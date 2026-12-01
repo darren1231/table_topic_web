@@ -34,9 +34,15 @@ test('token panel and new guide section work in four languages with today and to
     await expect(page.locator('#tokenToday')).toHaveText(messages['tokens.checkedIn']);
     await page.locator('#tokenClose').click();
     await page.locator('#guideEntry').click();
-    await expect(page.locator('#guideToc button')).toHaveCount(13);
-    await expect(page.locator('#guide-section-13')).toContainText(messages['tokens.exchange']);
-    await expect(page.locator('#guide-section-12')).toContainText(messages['guide.section12.question7']);
+    const headings = await page.locator('#guideSections > section h2').allTextContents();
+    const faqIndex = headings.findIndex(text => text.endsWith(messages['guide.section12.title']));
+    const tokenIndex = headings.findIndex(text => text.endsWith(messages['tokens.title']));
+    expect(faqIndex).toBeGreaterThanOrEqual(0);
+    expect(tokenIndex).toBeGreaterThan(faqIndex);
+    const tokenSection = page.locator('#guideSections > section').nth(tokenIndex);
+    const faqSection = page.locator('#guideSections > section').nth(faqIndex);
+    await expect(tokenSection).toContainText(messages['tokens.exchange']);
+    await expect(faqSection).toContainText(messages['guide.section12.question7']);
     await expect(page.locator('#guideView')).not.toContainText('guide.');
     await page.locator('#guideBackTop').click();
     const header = await page.locator('#tokenHeader').boundingBox();

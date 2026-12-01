@@ -5,6 +5,7 @@ const { readConfig } = require('./config.js');
 const supabaseDefaults = require('./supabase-defaults.js');
 const { calculateCost, getCreditBalance, getAiCreditBalance } = require('./billing.js');
 const { validateRespondInput } = require('./validation.js');
+const { validateTranslationResult, translationSchema } = require('./translation.js');
 const { sanitizeErrorMessage } = require('./errors.js');
 
 function responseUsage(raw, required) {
@@ -55,27 +56,35 @@ async function handleRespond({ request, env, fetch, logger = console }) {
   try { userId = subjectFromVerifiedToken(credential[1]); }
   catch { return json({ error: 'unauthorized' }, 401); }
   if (balance.exhausted) return json({ error: 'credit_exhausted' }, 402);
-
   let input;
   try {
     input = validateRespondInput(await request.json());
   } catch {
     return json({ error: 'invalid_input' }, 400);
   }
-
   const startedAt = Date.now();
-  let text = '', usage = { inputTokens: 0, outputTokens: 0 }, cost = 0;
+  let text = '', translation = null, usage = { inputTokens: 0, outputTokens: 0 }, cost = 0;
+  let translationInvalid = false;
   let status = 'success', error = '';
   timing.start('openai');
   try {
+    const upstreamBody = {
+      model: config.text.model, instructions: input.instructions, input: input.input,
+      store: false, max_output_tokens: 8000,
+    };
+    if (input.kind === 'translation') {
+      upstreamBody.text = {
+        format: {
+          type: 'json_schema', name: 'translation_result', strict: true,
+          schema: translationSchema,
+        },
+      };
+    }
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       signal: AbortSignal.timeout(60_000),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({
-        model: config.text.model, instructions: input.instructions, input: input.input,
-        store: false, max_output_tokens: 8000,
-      }),
+      body: JSON.stringify(upstreamBody),
     });
     const data = await response.json();
     const candidateUsage = responseUsage(data?.usage, response.ok);
@@ -87,6 +96,10 @@ async function handleRespond({ request, env, fetch, logger = console }) {
     text = data.output_text || data.output?.flatMap(item => item.content || [])
       .map(item => item.text).filter(Boolean).join('') || '';
     if (typeof text !== 'string') throw new Error('Invalid OpenAI text response');
+    if (input.kind === 'translation') {
+      try { translation = validateTranslationResult(text, JSON.parse(input.input).targetLanguage); }
+      catch { translationInvalid = true; }
+    }
   } catch {
     status = 'error';
     // Neither public errors nor usage diagnostics contain the upstream error body.
@@ -112,7 +125,8 @@ async function handleRespond({ request, env, fetch, logger = console }) {
       || ![value.reward, value.streak, value.balance].every(number => Number.isSafeInteger(number) && number >= 0)) {
       throw new Error('Invalid check-in result');
     }
-    checkIn = { checkedIn: value.checkedIn, reward: value.reward, streak: value.streak, balance: value.balance };
+    if (input.kind !== 'translation') checkIn = { checkedIn: value.checkedIn, reward: value.reward,
+      streak: value.streak, balance: value.balance };
     recorded = true;
   } catch (recordError) {
     // Generation has already happened: preserve the result rather than retry/bill twice.
@@ -121,8 +135,10 @@ async function handleRespond({ request, env, fetch, logger = console }) {
     timing.end('record');
   }
 
+  if (translationInvalid) return json({ error: 'invalid_translation_result' }, 502);
   if (status === 'error') return json({ error: 'upstream_error' }, 502);
   balance = recorded ? getCreditBalance(balance.spent + cost, balance.credit) : null;
+  if (input.kind === 'translation') return json({ translation, usage, cost, balance, checkIn: null });
   return json({ text, usage, cost, balance, checkIn });
 }
 

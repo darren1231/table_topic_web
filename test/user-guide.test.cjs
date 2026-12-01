@@ -6,16 +6,25 @@ const { app, publicDir } = require('./helpers/frontend.cjs');
 const catalogs = Object.fromEntries(['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale =>
   [locale, JSON.parse(fs.readFileSync(path.join(publicDir, 'locales', `${locale}.json`), 'utf8')).messages]));
 const guideKeys = messages => Object.keys(messages).filter(key => key.startsWith('guide.'));
+const sectionNumbers = messages => [...new Set(guideKeys(messages).map(key =>
+  Number(key.match(/^guide\.section(\d+)\.title$/)?.[1])).filter(Number.isFinite))].sort((a, b) => a - b);
+const faqEntries = messages => guideKeys(messages).flatMap(key => {
+  const match = key.match(/^guide\.section(\d+)\.question(\d+)$/);
+  return match ? [{ section: Number(match[1]), question: Number(match[2]) }] : [];
+});
 
-test('all four guide catalogs have thirteen complete sections and eight FAQ entries', () => {
+test('all four guide catalogs have matching complete sections and FAQ entries', () => {
   const keys = guideKeys(catalogs['zh-TW']);
+  const expectedSections = sectionNumbers(catalogs['zh-TW']);
+  const expectedFaq = faqEntries(catalogs['zh-TW']);
   assert.ok(keys.length > 50, 'Guide content must exist');
   for (const messages of Object.values(catalogs)) {
     assert.deepEqual(guideKeys(messages), keys);
+    assert.deepEqual(sectionNumbers(messages), expectedSections);
+    assert.deepEqual(faqEntries(messages), expectedFaq);
     for (const key of keys) assert.ok(typeof messages[key] === 'string' && messages[key].trim(), key);
-    for (let section = 1; section <= 13; section++) assert.ok(messages[`guide.section${section}.title`]);
-    assert.equal(Object.keys(messages).filter(key => /^guide\.section12\.question\d+$/.test(key)).length, 8);
-    assert.equal(Object.keys(messages).filter(key => /^guide\.section12\.answer\d+$/.test(key)).length, 8);
+    for (const section of expectedSections) assert.ok(messages[`guide.section${section}.title`]);
+    for (const { section, question } of expectedFaq) assert.ok(messages[`guide.section${section}.answer${question}`]);
   }
 });
 
@@ -44,6 +53,13 @@ test('guide instructions quote the corresponding labels in each locale catalog',
     'guide.section10.item3': ['ui.108'], 'guide.section11.item1': ['ui.004'],
     'guide.section12.answer2': ['ui.091', 'ui.013'], 'guide.section12.answer5': ['version.001'],
     'guide.section13.item5': ['tokens.exchange'],
+    'guide.section14.item1': ['translation.homeTitle'],
+    'guide.section14.item2': ['translation.targetLabel'],
+    'guide.section14.item3': ['translation.translate'],
+    'guide.section14.item4': ['translation.addReview'],
+    'guide.section12.answer9': ['systemAi.signInButton'],
+    'guide.section12.answer10': ['tokens.exchange'],
+    'guide.section12.answer12': ['translation.addReview'],
     'guide.section12.answer6': ['answer.clear'],
     'guide.section12.answer8': ['feedback.title'],
   };
@@ -75,15 +91,23 @@ function guideApp() {
 
 test('guide navigation displays its view, renders content and preserves auth callback hashes', () => {
   const b = guideApp();
-  b.run("navigateTo('guide');");
-  assert.equal(b.context.location.hash, 'guide');
+  const navigationSetup = [
+    'navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,',
+    "allowedViews: ['home', 'guide'], hasPendingAuthCallback });",
+    "navigationController.initialize(); navigationController.navigate('guide');",
+  ].join(' ');
+  b.run(navigationSetup);
+  const expectedSections = sectionNumbers(catalogs['zh-TW']);
+  const faqSection = faqEntries(catalogs['zh-TW'])[0].section;
+  const faqCount = faqEntries(catalogs['zh-TW']).length;
+  assert.equal(b.context.location.hash, '#guide');
   assert.equal(b.get('#guideView').classList.contains('hidden'), false);
   assert.equal(b.get('#homeView').classList.contains('hidden'), true);
-  assert.equal(b.get('#guideSections').children.length, 13);
-  assert.equal(b.get('#guideToc').children.length, 13);
-  assert.equal(b.get('#guideSections').children[11].children.at(-1).children.length, 16);
+  assert.equal(b.get('#guideSections').children.length, expectedSections.length);
+  assert.equal(b.get('#guideToc').children.length, expectedSections.length);
+  assert.equal(b.get('#guideSections').children[faqSection - 1].children.at(-1).children.length, faqCount * 2);
   b.context.location.hash = '#access_token=fake-callback';
-  b.run("navigateTo('guide');");
+  b.run("navigationController.navigate('guide');");
   assert.equal(b.context.location.hash, '#access_token=fake-callback');
 });
 
