@@ -666,7 +666,16 @@
     "feedbackIssue.signInRequired": "ログインの有効期限が切れました。再度ログインしてお試しください。",
     "feedbackIssue.failed": "issue を作成・関連付けできませんでした。しばらくしてからお試しください。",
     "feedbackIssue.reused": "既存の issue を見つけて関連付けました。重複作成はしていません。",
-    "feedbackIssue.created": "GitHub issue を作成し、関連付けました。"
+    "feedbackIssue.created": "GitHub issue を作成し、関連付けました。",
+    "translation.source": "翻訳",
+    "translation.note": "翻訳の説明",
+    "translation.language.zhTW": "中国語",
+    "translation.language.enUS": "英語",
+    "translation.language.jaJP": "日本語",
+    "translation.language.ar": "アラビア語",
+    "translation.style.formal": "フォーマル",
+    "translation.style.conversational": "自然な会話表現",
+    "translation.style.concise": "簡潔"
   },
   "placeholders": {
     "placeholder.001": "例：旅行、勇気、最近学んだこと…",

@@ -660,7 +660,16 @@
     "feedbackIssue.signInRequired": "انتهت جلسة تسجيل الدخول. سجّل الدخول مجددًا وحاول مرة أخرى.",
     "feedbackIssue.failed": "تعذّر إنشاء الـ issue أو ربطه. يُرجى المحاولة لاحقًا.",
     "feedbackIssue.reused": "عُثر على issue موجود وتم ربطه دون إنشاء نسخة مكررة.",
-    "feedbackIssue.created": "تم إنشاء GitHub issue وربطه."
+    "feedbackIssue.created": "تم إنشاء GitHub issue وربطه.",
+    "translation.source": "ترجمة",
+    "translation.note": "ملاحظة الترجمة",
+    "translation.language.zhTW": "الصينية",
+    "translation.language.enUS": "الإنجليزية",
+    "translation.language.jaJP": "اليابانية",
+    "translation.language.ar": "العربية",
+    "translation.style.formal": "رسمي",
+    "translation.style.conversational": "محادثة طبيعية",
+    "translation.style.concise": "موجز"
   },
   "placeholders": {
     "placeholder.001": "مثلاً: السفر، الشجاعة، شيء تعلمته…",

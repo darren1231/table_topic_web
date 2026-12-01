@@ -1689,12 +1689,14 @@ ${escapeHtml(card.question || '')}\
 </p><div class="review-prompt">\
 ${escapeHtml(card.before)}\
 </div>\
+${ReviewCardPresentation.translationMetaHtml(card, translationPresentationLabels())}\
 ${state.reviewRevealed ? `\
 <div class="review-answer"><small>\
 ${t('review.suggested')}\
 </small><p>\
 ${escapeHtml(card.after)}\
 </p></div>\
+${ReviewCardPresentation.translationNoteHtml(card, translationPresentationLabels())}\
 ${renderReviewGrammar(card)}\
 <div class="rating-row"><button class="rating-button rating-again" data-rating="again">\
 ${t('review.again')}\
@@ -1736,6 +1738,18 @@ function rateReview(card, rating) {
 function reviewStatusLabel(status){return ReviewCards.reviewStatusLabel(status,ui);}
 function safeDateText(value,includeTime=false){if(!value)return ui('尚無','None');const date=new Date(value);if(Number.isNaN(date.getTime()))return ui('尚無','None');return new Intl.DateTimeFormat(state.language,includeTime?{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'numeric',month:'short',day:'numeric'}).format(date);}
 function cardMastery(card){return ReviewCards.cardMastery(card);}
+function reviewLanguageNames() {
+  return {
+    'zh-TW': t('translation.language.zhTW'), 'en-US': t('translation.language.enUS'),
+    'ja-JP': t('translation.language.jaJP'), ar: t('translation.language.ar'),
+  };
+}
+function translationPresentationLabels() {
+  return {
+    languageLabel: code => ReviewCardPresentation.languageLabel(code, reviewLanguageNames()),
+    styleLabel: style => t(`translation.style.${style}`), noteLabel: t('translation.note'),
+  };
+}
 function filteredLibraryCards() {
   const saved = practiceRepository.getReadOnlySnapshot();
   return ReviewCards.filteredLibraryCards(saved.reviewCards, state);
@@ -1759,7 +1773,61 @@ ${escapeHtml(safeDateText(event.nextDueAt))}\
 </ol>\
 ` : `<p class="empty">${ui('尚未進行複習。', 'No review history yet.')}</p>`;
 }
-function renderLibraryCard(card){const selected=state.librarySelected.has(card.id);return `<article class="library-card-rich ${selected?'selected':''}"><div class="library-card-select"><input type="checkbox" data-library-select="${escapeHtml(safeDataId(card.id))}" ${selected?'checked':''} aria-label="${ui('選取卡片','Select card')}"></div><div class="library-card-main"><div class="library-card-head"><div><span class="library-status status-${safeClass(card.status,['active','archived','trashed'],'active')}">${reviewStatusLabel(card.status)}</span><strong>${escapeHtml(card.label||card.topic||ui('未命名卡片','Untitled card'))}</strong></div><span class="language-count">${card.language==='en-US'?'English':'中文'}</span></div><div class="library-sentence-pair"><p><small>${ui('原句','Before')}</small>${escapeHtml(card.before||'')}</p><p><small>${ui('改善句','After')}</small>${escapeHtml(card.after||'')}</p></div>${card.tags?.length?`<div class="library-tags">${card.tags.map(tag=>`<span>${escapeHtml(tag)}</span>`).join('')}</div>`:''}<div class="library-card-meta"><span>${ui('加入','Added')} ${escapeHtml(safeDateText(card.createdAt))}</span><span>${ui('下次複習','Next review')} ${escapeHtml(safeDateText(card.dueAt))}</span><span>${ui('最後複習','Last reviewed')} ${escapeHtml(safeDateText(card.lastReviewedAt))}</span><span>${ui('熟練度','Mastery')} ${finiteNumber(cardMastery(card))}%</span>${card.sourceType==='script'?`<span>${card.sourceDeleted?ui('講稿來源已刪除','Manuscript source deleted'):ui('來自講稿','From manuscript')}</span>`:''}</div><details class="library-card-details"><summary>${ui('查看完整內容與複習紀錄','View details and review history')}</summary><div class="library-detail-grid"><div><h4>${ui('來源題目','Source question')}</h4><p>${escapeHtml(card.question||ui('沒有保存題目','No saved question'))}</p></div><div><h4>${ui('排程資料','Schedule')}</h4><p>${ui('間隔','Interval')}: ${finiteNumber(card.intervalDays||0)} ${ui('天','days')} · ${ui('複習次數','Reviews')}: ${finiteNumber(card.repetitions||0)} · ${ui('失誤','Lapses')}: ${finiteNumber(card.lapses||0)}</p></div>${card.grammarIssue||card.grammarExplanation||card.grammarRule||card.grammarExample?`<div class="full-detail"><h4>${ui('文法說明','Grammar notes')}</h4>${renderReviewGrammar(card)}</div>`:''}<div class="full-detail"><h4>${ui('複習時間軸','Review timeline')}</h4>${cardReviewTimeline(card)}</div></div></details><div class="library-card-actions">${card.status==='trashed'?`<button type="button" data-library-restore="${escapeHtml(safeDataId(card.id))}">${ui('復原','Restore')}</button><button type="button" class="danger-text" data-library-delete="${escapeHtml(safeDataId(card.id))}">${ui('永久刪除','Delete permanently')}</button>`:`${card.sourceScriptId&&!card.sourceDeleted?`<button type="button" data-open-source-script="${escapeHtml(safeDataId(card.sourceScriptId))}">${ui('開啟講稿','Open manuscript')}</button>`:''}<button type="button" data-library-edit="${escapeHtml(safeDataId(card.id))}">${ui('編輯','Edit')}</button><button type="button" data-library-toggle-status="${escapeHtml(safeDataId(card.id))}">${card.status==='archived'?ui('重新啟用','Activate'):ui('封存','Archive')}</button><button type="button" class="danger-text" data-library-trash="${escapeHtml(safeDataId(card.id))}">${ui('移到垃圾桶','Move to trash')}</button>`}</div></div></article>`;}
+function renderLibraryCard(card) {
+  const selected = state.librarySelected.has(card.id);
+  const language = ReviewCardPresentation.languageLabel(card.language, reviewLanguageNames());
+  const sourceLabel = ReviewCardPresentation.translationSourceLabel(card, t('translation.source'));
+  const cardLabel = card.sourceType === 'translation'
+    ? t(`translation.style.${card.translationStyle}`) : card.label || card.topic || ui('未命名卡片', 'Untitled card');
+  const note = card.translationNote
+    ? `<div class="translation-library-note"><h4>${escapeHtml(t('translation.note'))}</h4><p>${escapeHtml(card.translationNote)}</p></div>`
+    : '';
+  const actions = card.status === 'trashed'
+    ? `<button type="button" data-library-restore="${escapeHtml(safeDataId(card.id))}">${ui('復原', 'Restore')}</button>
+      <button type="button" class="danger-text" data-library-delete="${escapeHtml(safeDataId(card.id))}">${ui('永久刪除', 'Delete permanently')}</button>`
+    : `<button type="button" data-library-edit="${escapeHtml(safeDataId(card.id))}">${ui('編輯', 'Edit')}</button>
+      <button type="button" data-library-toggle-status="${escapeHtml(safeDataId(card.id))}">${card.status === 'archived' ? ui('重新啟用', 'Activate') : ui('封存', 'Archive')}</button>
+      <button type="button" class="danger-text" data-library-trash="${escapeHtml(safeDataId(card.id))}">${ui('移到垃圾桶', 'Move to trash')}</button>`;
+  return `<article class="library-card-rich ${selected ? 'selected' : ''}">
+    <div class="library-card-select"><input type="checkbox" data-library-select="${escapeHtml(safeDataId(card.id))}"
+      ${selected ? 'checked' : ''} aria-label="${escapeHtml(ui('選取卡片', 'Select card'))}"></div>
+    <div class="library-card-main">
+      <div class="library-card-head"><div>
+        <span class="library-status status-${safeClass(card.status, ['active', 'archived', 'trashed'], 'active')}">${reviewStatusLabel(card.status)}</span>
+        <strong>${escapeHtml(cardLabel)}</strong> ${sourceLabel}
+      </div><span class="language-count">${escapeHtml(language)}</span></div>
+      <div class="library-sentence-pair">
+        <p><small>${ui('原句', 'Before')}</small>${escapeHtml(card.before || '')}</p>
+        <p><small>${ui('改善句', 'After')}</small>${escapeHtml(card.after || '')}</p>
+      </div>
+      ${card.tags?.length ? `<div class="library-tags">${card.tags.map(tag =>
+    `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+      <div class="library-card-meta">
+        <span>${ui('加入', 'Added')} ${escapeHtml(safeDateText(card.createdAt))}</span>
+        <span>${ui('下次複習', 'Next review')} ${escapeHtml(safeDateText(card.dueAt))}</span>
+        <span>${ui('最後複習', 'Last reviewed')} ${escapeHtml(safeDateText(card.lastReviewedAt))}</span>
+        <span>${ui('熟練度', 'Mastery')} ${finiteNumber(cardMastery(card))}%</span>
+        ${card.sourceType === 'script' ? `<span>${card.sourceDeleted
+    ? ui('講稿來源已刪除', 'Manuscript source deleted') : ui('來自講稿', 'From manuscript')}</span>` : ''}
+      </div>
+      <details class="library-card-details">
+        <summary>${ui('查看完整內容與複習紀錄', 'View details and review history')}</summary>
+        <div class="library-detail-grid">
+          <div><h4>${ui('來源題目', 'Source question')}</h4>
+            <p>${escapeHtml(card.question || ui('沒有保存題目', 'No saved question'))}</p></div>
+          ${note}
+          <div><h4>${ui('排程資料', 'Schedule')}</h4>
+            <p>${ui('間隔', 'Interval')}: ${finiteNumber(card.intervalDays || 0)}
+              ${ui('天', 'days')} · ${ui('複習次數', 'Reviews')}: ${finiteNumber(card.repetitions || 0)} ·
+              ${ui('失誤', 'Lapses')}: ${finiteNumber(card.lapses || 0)}</p></div>
+          <div class="full-detail"><h4>${ui('複習時間軸', 'Review timeline')}</h4>
+            ${cardReviewTimeline(card)}</div>
+        </div>
+      </details>
+      <div class="library-card-actions">${actions}</div>
+    </div>
+  </article>`;
+}
 function renderReviewLibrary(){const cards=filteredLibraryCards(),pages=Math.max(1,Math.ceil(cards.length/state.libraryPageSize));state.libraryPage=Math.min(state.libraryPage,pages);const start=(state.libraryPage-1)*state.libraryPageSize,pageCards=cards.slice(start,start+state.libraryPageSize),trashMode=state.libraryStatus==='trashed';$('#libraryResultCount').textContent=ui(`共 ${cards.length} 張`,` ${cards.length} cards`);$('#reviewLibrary').innerHTML=pageCards.length?pageCards.map(renderLibraryCard).join(''):`<p class="empty library-empty">${ui('找不到符合條件的複習卡。','No review cards match these filters.')}</p>`;$('#libraryPagination').innerHTML=pages>1?`<button type="button" data-library-page="${finiteNumber(Math.max(1,state.libraryPage-1))}" ${state.libraryPage===1?'disabled':''}>←</button><span>${finiteNumber(state.libraryPage)} / ${finiteNumber(pages)}</span><button type="button" data-library-page="${finiteNumber(Math.min(pages,state.libraryPage+1))}" ${state.libraryPage===pages?'disabled':''}>→</button>`:'';document.querySelectorAll('.library-live-action').forEach(element=>element.classList.toggle('hidden',trashMode));document.querySelectorAll('.library-trash-action').forEach(element=>element.classList.toggle('hidden',!trashMode));$('#emptyTrashButton').classList.toggle('hidden',!trashMode||!cards.length);bindLibraryActions(pageCards);updateLibrarySelection(pageCards);}
 function bindLibraryActions(pageCards) {
   $('#reviewLibrary').querySelectorAll('[data-library-select]').forEach(input => input.onchange = () => {
@@ -1845,6 +1913,7 @@ function openLibraryEditor(id) {
   const saved = practiceRepository.getReadOnlySnapshot();
   const card = saved.reviewCards.find(item => item.id === id);
   if (!card || card.status === 'trashed') return;
+  $('#libraryEditLanguage').innerHTML = ReviewCardPresentation.languageOptions(card.language, reviewLanguageNames());
   $('#libraryEditId').value = card.id;
   $('#libraryEditLabel').value = card.label || '';
   $('#libraryEditLanguage').value = card.language || 'zh-TW';

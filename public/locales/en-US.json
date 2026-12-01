@@ -660,7 +660,16 @@
     "feedbackIssue.signInRequired": "Your session has expired. Sign in again and retry.",
     "feedbackIssue.failed": "Could not create or link the issue. Please try again later.",
     "feedbackIssue.reused": "Found and linked an existing issue without creating a duplicate.",
-    "feedbackIssue.created": "GitHub issue created and linked."
+    "feedbackIssue.created": "GitHub issue created and linked.",
+    "translation.source": "Translation",
+    "translation.note": "Translation note",
+    "translation.language.zhTW": "Chinese",
+    "translation.language.enUS": "English",
+    "translation.language.jaJP": "Japanese",
+    "translation.language.ar": "Arabic",
+    "translation.style.formal": "Formal",
+    "translation.style.conversational": "Conversational",
+    "translation.style.concise": "Concise"
   },
   "placeholders": {
     "placeholder.001": "For example: travel, courage, something I learned…",
