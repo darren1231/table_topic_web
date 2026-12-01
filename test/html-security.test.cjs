@@ -107,20 +107,6 @@ Infinity\",fluency:payload}}];}); state.trendPeriod=\"all\"; renderScoreTrends()
   await safeHtml(b.run('trendSvg(saved.history,[{label:payload,className:"series-overall malicious-class",value:()=>payload}])'));
 });
 
-test('script paragraphs, versions, analyses and full reviews encode all content and identifiers', async () => {
-  const b = fixture();
-  b.run(`\
-practiceRepository.legacy.withDraft(saved => {saved.scripts=[{id:payload,status:'active',title:payload,topic:payload,updatedAt:'\
-${date}\
-',paragraphs:[{id:payload,text:payload,versions:[{id:payload,text:payload},{id:payload,text:payload}],analyses:[{id:payload,overvi\
-ew:payload,suggestions:[{label:payload,style:payload,text:payload,rationale:payload}],comparisons:[{before:payload,after:payload,g\
-rammarIssue:payload}],_rawResponse:payload}]}]}];}); state.currentScriptId=payload;state.scriptSearch='';state.scriptStatus='activ\
-e';renderScriptProjects();renderScriptParagraphs();renderFullScriptReview({summary:payload,transitions:payload,recommendations:[pa\
-yload]});\
-`);
-  for (const id of ['scriptProjectList', 'scriptParagraphList', 'fullScriptReviewResult']) await safeHtml(b.get(`#${id}`).innerHTML);
-});
-
 test('malicious backup data remains inert after import and a fresh app reload', async () => {
   const b = fixture();
   const backup = { format: 'table-topics-practice-backup', data: { language: 'en-US',

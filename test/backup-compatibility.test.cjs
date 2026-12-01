@@ -53,13 +53,6 @@ test('invalid backup errors identify the data category and one-based record inde
 test('actual app generation paths produce a backup that can be restored', async () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
   b.nodes.set('#revealAnswerButton', new Element());
-  // The manuscript data path still has DOM selectors for its legacy workspace.
-  b.context.document.querySelector = selector => {
-    if (!b.nodes.has(selector)) b.nodes.set(selector, new Element());
-    return b.nodes.get(selector);
-  };
-  b.context.requestAnimationFrame = () => {};
-  b.context.scriptButton = new Element('button');
   await b.run(`\
 state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
     $('#transcript').value='I agree because gardens help people. Finally, they bring us together.'; analyzeAnswer();\
@@ -67,17 +60,15 @@ state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
   b.run(`\
 toggleReviewCard(saved.history[0].metrics,0,{checked:true}); rateReview(practiceRepository.getReadOnlySnapshot().reviewCards[0],'g\
 ood');
-    state.scriptSearch=''; state.scriptStatus='active'; newScript(); practiceRepository.legacy.withDraft(saved=>{saved.scripts[0].\
-paragraphs[0].text='I am agree with this plan.';});\
+    practiceRepository.legacy.withDraft(saved=>{saved.scripts=[{id:'legacy',paragraphs:[{id:'p',text:'Old manuscript',
+      versions:[],analyses:[{id:'a',overview:'Legacy result'}]}],fullReviews:[]}];});\
 `);
-  await b.run('analyzeScriptParagraph(currentScript().paragraphs[0].id,scriptButton);');
-  await b.run('runFullScriptReview();');
   b.run(`recordApiUsage({id:'test',name:'Test',provider:'openai',model:'test'},
     {usage:{input_tokens:50,output_tokens:20},kind:'analysis'});`);
   const original = JSON.parse(b.run('JSON.stringify(saved)'));
   assert.equal(original.history.length, 1);
   assert.equal(original.reviewEvents.length, 1);
-  assert.equal(original.scripts[0].paragraphs[0].analyses.length, 1);
+  assert.equal(original.scripts[0].paragraphs[0].analyses[0].overview, 'Legacy result');
   assert.equal(original.apiUsage.length, 1);
   const restored = data.requireBackup(b.run('JSON.stringify(buildBackup())'));
   assert.ok(restored);
@@ -88,5 +79,5 @@ paragraphs[0].text='I am agree with this plan.';});\
   const restarted = app({ signedIn: false, storageEntries: [['tableTopicsPractice.v1', JSON.stringify(original)]] });
   assert.equal(restarted.run('dataRecovery.hadRecovery()'), false);
   assert.equal(restarted.run('saved.history.length'), 2);
-  assert.equal(restarted.run('saved.scripts[0].paragraphs[0].analyses.length'), 1);
+  assert.equal(restarted.run('saved.scripts[0].paragraphs[0].analyses[0].overview'), 'Legacy result');
 });

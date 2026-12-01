@@ -76,7 +76,7 @@
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
-| `public/practice-script-actions.js` | 記錄講稿分析、全文檢查與轉錄的 id、帳號及 generation；結果回來時丟棄過期工作，否則透過 repository 的 `withDraft` 提交 |
+| `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
 | `public/backup-import.js` | 協調已解析備份的本機多鍵提交、失敗回復及雲端待同步與重試 |
 | `public/practice-display.js` | 將舊版或不規則練習／AI 結果正規化為安全顯示資料，並在 `_displayOriginals` 保留被修正的原值 |
