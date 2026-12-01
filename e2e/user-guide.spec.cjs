@@ -14,10 +14,10 @@ test('home guide entry is above the heading and contents scroll to the chosen se
   await expect(page).toHaveURL(/#guide$/);
   await expect(page.locator('#guideView')).toBeVisible();
   await expect(page.locator('#guideTitle')).toHaveText('使用說明書');
-  await expect(page.locator('#guideSections > section')).toHaveCount(13);
-  await expect(page.locator('#guideToc button')).toHaveCount(13);
+  await expect(page.locator('#guideSections > section')).toHaveCount(14);
+  await expect(page.locator('#guideToc button')).toHaveCount(14);
   await page.locator('#guideToc button').last().click();
-  await expect(page.locator('#guide-section-13')).toBeInViewport();
+  await expect(page.locator('#guide-section-14')).toBeInViewport();
   await expect(page).toHaveURL(/#guide$/);
   await expect(page.locator('#guideView')).not.toContainText('guide.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -43,15 +43,18 @@ test('shared guide hash opens directly and both home buttons and practice action
 test('guide changes all four languages immediately and uses the actual interface labels', async ({ guestPage: page }, testInfo) => {
   await page.locator('#guideEntry').click();
   const locales = [
-    ['zh-TW', '使用說明書', '這個網站能做什麼', '第一次使用？3 分鐘看懂怎麼練習'],
-    ['en-US', 'User guide', 'What this website can do', 'New here? Learn to practice in 3 minutes'],
-    ['ja-JP', '使い方ガイド', 'このサイトでできること', '初めての方へ：3分でわかる練習の始め方'],
-    ['ar', 'دليل الاستخدام', 'ما الذي يقدمه هذا الموقع', 'أول زيارة؟ تعلّم كيف تتدرّب في 3 دقائق'],
+    ['zh-TW', '使用說明書', '這個網站能做什麼', '第一次使用？3 分鐘看懂怎麼練習', '隨處翻譯', '加入複習'],
+    ['en-US', 'User guide', 'What this website can do', 'New here? Learn to practice in 3 minutes', 'Translate anywhere', 'Add to review'],
+    ['ja-JP', '使い方ガイド', 'このサイトでできること', '初めての方へ：3分でわかる練習の始め方', 'どこでも翻訳', '復習に追加'],
+    ['ar', 'دليل الاستخدام', 'ما الذي يقدمه هذا الموقع', 'أول زيارة؟ تعلّم كيف تتدرّب في 3 دقائق', 'ترجم أينما كنت', 'أضف إلى المراجعة'],
   ];
-  for (const [locale, title, firstHeading, hint] of locales) {
+  for (const [locale, title, firstHeading, hint, translationTitle, addReview] of locales) {
     await page.locator('#languageSelect').selectOption(locale);
     await expect(page.locator('#guideTitle')).toHaveText(title);
     await expect(page.locator('#guide-section-1 h2')).toHaveText(`1. ${firstHeading}`);
+    await expect(page.locator('#guide-section-14 h2')).toHaveText(`14. ${translationTitle}`);
+    await expect(page.locator('#guide-section-14')).toContainText(addReview);
+    await expect(page.locator('#guide-section-12')).toContainText(addReview);
     await expect(page.locator('#guideEntryTitle')).toHaveText(title);
     await expect(page.locator('#guideEntryHint')).toHaveText(hint);
     await expect(page.locator('#guideEntry')).toHaveAttribute('aria-label', title);

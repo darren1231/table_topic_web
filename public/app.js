@@ -1607,14 +1607,18 @@ function renderGuide(){
   for(const [id,key] of [['guideEntryTitle','title'],['guideEntryHint','entryHint'],['guideTitle','title'],['guideSubtitle','subtitle'],['guideTocTitle','contents'],['guideBackTop','home'],['guideBackBottom','home'],['guideStart','start']])$(`#${id}`).textContent=t(`guide.${key}`);
   $('#guideEntry').setAttribute('aria-label',t('guide.title'));
   const contents=$('#guideToc'),sections=$('#guideSections');contents.replaceChildren();sections.replaceChildren();
-  const lengths=[5,3,4,3,6,5,4,3,5,3,3,0,6];
-  for(let number=1;number<=13;number++){
+  const lengths=[5,3,4,3,6,5,4,3,5,3,3,0,6,4];
+  for(let number=1;number<=14;number++){
     const prefix=`guide.section${number}`,section=document.createElement('section');section.id=`guide-section-${number}`;section.className='topic-panel guide-section';
     const heading=text('h2',`${prefix}.title`);heading.textContent=`${number}. ${heading.textContent}`;section.append(heading);
     const item=document.createElement('li'),button=text('button',`${prefix}.title`);button.type='button';button.className='text-button';button.textContent=`${number}. ${button.textContent}`;button.onclick=()=>section.scrollIntoView({behavior:'smooth',block:'start'});item.append(button);contents.append(item);
     const list=(from,to,tag='ul')=>{const node=document.createElement(tag);for(let i=from;i<=to;i++)node.append(text('li',`${prefix}.item${i}`));section.append(node);};
     if(number===5){section.append(text('p',`${prefix}.intro`));list(1,2);section.append(text('p',`${prefix}.tips`));list(3,6);}
-    else if(number===12){const questions=document.createElement('dl');for(let i=1;i<=8;i++)questions.append(text('dt',`${prefix}.question${i}`),text('dd',`${prefix}.answer${i}`));section.append(questions);}
+    else if(number===12){
+      const questions=document.createElement('dl');
+      for(let i=1;i<=12;i++)questions.append(text('dt',`${prefix}.question${i}`),text('dd',`${prefix}.answer${i}`));
+      section.append(questions);
+    }
     else list(1,lengths[number-1],number===2?'ol':'ul');
     sections.append(section);
   }
