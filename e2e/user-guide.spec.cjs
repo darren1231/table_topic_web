@@ -1,4 +1,25 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./fixtures.cjs');
+
+function localeMessages(locale) {
+  const filename = path.join(__dirname, '../public/locales', `${locale}.json`);
+  return JSON.parse(fs.readFileSync(filename, 'utf8')).messages;
+}
+
+function sectionNumbers(messages) {
+  return [...new Set(Object.keys(messages).flatMap(key => {
+    const match = key.match(/^guide\.section(\d+)\.title$/);
+    return match ? [Number(match[1])] : [];
+  }))].sort((a, b) => a - b);
+}
+
+async function sectionByTitle(page, title) {
+  const headings = await page.locator('#guideSections > section h2').allTextContents();
+  const index = headings.findIndex(text => text.slice(text.indexOf('. ') + 2) === title);
+  expect(index, `Guide section exists: ${title}`).toBeGreaterThanOrEqual(0);
+  return page.locator('#guideSections > section').nth(index);
+}
 
 test('home guide entry is above the heading and contents scroll to the chosen section', async ({ guestPage: page }) => {
   const entry = page.locator('#guideEntry'), heading = page.locator('#homeView h1');
@@ -14,10 +35,11 @@ test('home guide entry is above the heading and contents scroll to the chosen se
   await expect(page).toHaveURL(/#guide$/);
   await expect(page.locator('#guideView')).toBeVisible();
   await expect(page.locator('#guideTitle')).toHaveText('使用說明書');
-  await expect(page.locator('#guideSections > section')).toHaveCount(14);
-  await expect(page.locator('#guideToc button')).toHaveCount(14);
+  const expectedSections = sectionNumbers(localeMessages('zh-TW'));
+  await expect(page.locator('#guideSections > section')).toHaveCount(expectedSections.length);
+  await expect(page.locator('#guideToc button')).toHaveCount(expectedSections.length);
   await page.locator('#guideToc button').last().click();
-  await expect(page.locator('#guide-section-14')).toBeInViewport();
+  await expect(page.locator(`#guide-section-${expectedSections.at(-1)}`)).toBeInViewport();
   await expect(page).toHaveURL(/#guide$/);
   await expect(page.locator('#guideView')).not.toContainText('guide.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -49,12 +71,14 @@ test('guide changes all four languages immediately and uses the actual interface
     ['ar', 'دليل الاستخدام', 'ما الذي يقدمه هذا الموقع', 'أول زيارة؟ تعلّم كيف تتدرّب في 3 دقائق', 'ترجم أينما كنت', 'أضف إلى المراجعة'],
   ];
   for (const [locale, title, firstHeading, hint, translationTitle, addReview] of locales) {
+    const messages = localeMessages(locale);
     await page.locator('#languageSelect').selectOption(locale);
     await expect(page.locator('#guideTitle')).toHaveText(title);
     await expect(page.locator('#guide-section-1 h2')).toHaveText(`1. ${firstHeading}`);
-    await expect(page.locator('#guide-section-14 h2')).toHaveText(`14. ${translationTitle}`);
-    await expect(page.locator('#guide-section-14')).toContainText(addReview);
-    await expect(page.locator('#guide-section-12')).toContainText(addReview);
+    const translationSection = await sectionByTitle(page, translationTitle);
+    const faqSection = await sectionByTitle(page, messages['guide.section12.title']);
+    await expect(translationSection).toContainText(addReview);
+    await expect(faqSection).toContainText(addReview);
     await expect(page.locator('#guideEntryTitle')).toHaveText(title);
     await expect(page.locator('#guideEntryHint')).toHaveText(hint);
     await expect(page.locator('#guideEntry')).toHaveAttribute('aria-label', title);
