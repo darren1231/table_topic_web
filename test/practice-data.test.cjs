@@ -8,6 +8,39 @@ const api = () => require('../public/practice-data.js');
 const plain = value => JSON.parse(JSON.stringify(value));
 const now = '2026-11-10T04:00:00.000Z';
 
+test('Drive export shares only the JSON file and shows the storage instruction as a toast', async () => {
+  const b = app({ signedIn: false, now });
+  b.context.File = require('node:buffer').File;
+  let shared, instruction;
+  b.context.navigator = { canShare: () => true, share: async value => {
+    shared = value; instruction = b.get('#toast').textContent;
+  } };
+  await b.run('exportBackupDrive()');
+  assert.deepEqual(Object.keys(shared), ['files']);
+  assert.equal(shared.files.length, 1);
+  assert.equal(shared.files[0].type, 'application/json');
+  assert.equal(shared.files[0].name, 'table-topics-backup-2026-11-10.json');
+  assert.equal(JSON.parse(await shared.files[0].text()).format, 'table-topics-practice-backup');
+  assert.equal(instruction, 'Save this full backup to Google Drive');
+});
+
+for (const supported of [false, undefined]) {
+  test(`Drive export downloads and opens Drive when file sharing support is ${supported}`, async () => {
+    const b = app({ signedIn: false, now });
+    b.context.File = require('node:buffer').File;
+    b.context.navigator = supported === undefined ? {} : { canShare: () => false, share() { assert.fail('Must not share'); } };
+    let downloaded, opened;
+    b.context.captureDownload = (blob, name) => { downloaded = { blob, name }; };
+    b.run('downloadBackupBlob = captureDownload');
+    b.window.open = (...args) => { opened = args; };
+    await b.run('exportBackupDrive()');
+    assert.equal(downloaded.name, 'table-topics-backup-2026-11-10.json');
+    assert.equal(JSON.parse(await downloaded.blob.text()).format, 'table-topics-practice-backup');
+    assert.deepEqual(opened, ['https://drive.google.com/drive/my-drive', '_blank', 'noopener']);
+    assert.equal(b.get('#toast').textContent, 'Backup downloaded and Google Drive opened. Upload the downloaded file.');
+  });
+}
+
 function fixedApi() {
   const context = vm.createContext({ Date: class extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }

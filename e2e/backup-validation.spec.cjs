@@ -3,6 +3,45 @@ const { prepare, openMenu } = require('./flows.cjs');
 
 test.beforeEach(async ({ guestPage }) => prepare(guestPage));
 
+test('Drive button shares only a JSON file and displays the Drive instruction separately', async ({ guestPage: page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async data => {
+      const instruction = document.querySelector('#toast').textContent;
+      window.sharedBackup = { keys: Object.keys(data), count: data.files.length, name: data.files[0].name,
+        type: data.files[0].type, instruction, payload: JSON.parse(await data.files[0].text()) };
+    } });
+  });
+  await openMenu(page, 'backupButton');
+  await page.locator('#exportDriveButton').click();
+  await expect.poll(() => page.evaluate(() => window.sharedBackup?.keys)).toEqual(['files']);
+  const shared = await page.evaluate(() => window.sharedBackup);
+  expect(shared.count).toBe(1);
+  expect(shared.name).toBe('table-topics-backup-2026-11-10.json');
+  expect(shared.type).toBe('application/json');
+  expect(shared.instruction).toBe('Save this full backup to Google Drive');
+  expect(shared.payload.format).toBe('table-topics-practice-backup');
+});
+
+test('unsupported file sharing downloads JSON and opens Drive without sharing text', async ({ guestPage: page }) => {
+  await page.evaluate(() => {
+    window.shareCalls = 0;
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: () => { window.shareCalls++; } });
+    window.open = (...args) => { window.openedDrive = args; };
+  });
+  await openMenu(page, 'backupButton');
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#exportDriveButton').click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('table-topics-backup-2026-11-10.json');
+  const payload = JSON.parse(await require('node:fs/promises').readFile(await file.path(), 'utf8'));
+  expect(payload.format).toBe('table-topics-practice-backup');
+  expect(await page.evaluate(() => window.shareCalls)).toBe(0);
+  expect(await page.evaluate(() => window.openedDrive)).toEqual(['https://drive.google.com/drive/my-drive', '_blank', 'noopener']);
+  await expect(page.locator('#toast')).toHaveText('Backup downloaded and Google Drive opened. Upload the downloaded file.');
+});
+
 function backup() {
   return { format: 'table-topics-practice-backup', data: {
     practice: { history: [{ date: '2026-11-09', topic: 'Legacy', question: 'Why?', answer: 'A legacy answer.' }] },
