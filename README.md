@@ -41,6 +41,7 @@
 - AI 教練：評分、優點、逐句改善與英文文法解說。
 - 內建教練：不需要登入、不呼叫 AI，提供基本回饋。
 - 複習卡：依間隔重複排程；卡片庫可以搜尋、篩選與批次管理。
+- 隨處翻譯：輸入一句話、選擇目標語言，取得正式、自然口語與簡潔三種說法；登入後使用 AI 額度，每種說法都能加入複習，不計入打卡。
 
 **紀錄**
 - 練習日曆、連續打卡、成績趨勢與 API 費用明細。
@@ -74,6 +75,15 @@
 | `public/` | 網站本體，Vercel 只發布這個資料夾 |
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
+| `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
+| `public/practice-script-actions.js` | 提供講稿新增、修改、封存與刪除等資料動作 |
+| `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
+| `public/backup-import.js` | 驗證備份並協調本機提交、回復與雲端待同步狀態 |
+| `public/practice-display.js` | 純資料轉換與練習紀錄顯示所需的格式化邏輯 |
+| `public/translate-ui.js` | 管理隨處翻譯頁的輸入、非同步狀態、結果與複習卡操作 |
+| `public/translation-coach.js` | 驗證翻譯結果契約並建立複習卡草稿，不處理 DOM 或網路 |
+| `public/navigation.js` | 依網址 hash 切換頁面，並保留 OAuth 登入回呼網址 |
+| `public/review-card-presentation.js` | 統一複習卡語言、來源與風格標示，並安全產生顯示內容 |
 | `public/cloud.js` | Google 登入與雲端同步 |
 | `public/i18n.js`、`public/locales/` | 多語系 |
 | `public/admin.html`、`public/admin.js` | 管理員後台 |
@@ -81,6 +91,7 @@
 | `api/tokens/` | 代幣狀態、補簽與兌換入口 |
 | `api/feedback/` | 管理員確認草稿後建立或連結 GitHub issue 的入口 |
 | `api/_lib/` | 伺服器共用邏輯：設定、計費、額度、輸入驗證、簽章、代幣與錯誤處理 |
+| `api/_lib/translation.js` | 驗證翻譯請求與模型結果，建立固定指示及結構化輸出規格 |
 | `supabase.sql` | 同步用資料表 `user_data` 與 RLS |
 | `supabase/migrations/` | AI 用量、簽章驗證、代幣帳本、管理員名單、意見回饋與資料庫函式 |
 | `test/` | 單元測試（`node:test`） |
@@ -222,7 +233,7 @@ Vercel 部署**不會自動執行 migration**。切換期間，舊伺服器遇�
 
 ### 翻譯用量資料庫升級
 
-已完成 0001–0004 的網站，請先執行 0005，再部署會送出 `translation` 的 API（PR5），最後才開放翻譯入口（PR6）。
+已完成 0001–0004 的網站，請先在 Supabase 執行並確認 0005，再部署 PR #59；此 PR 同時包含會送出 `translation` 的 API 與翻譯入口。
 Preview／Production 若共用 Supabase 專案，也必須遵守此順序；Vercel 不會自動執行 migration。
 順序錯誤可能讓模型已產生費用、記帳卻遭資料庫拒絕；API 回傳成功不代表記帳成功。
 
@@ -256,7 +267,7 @@ where p.pronamespace = 'public'::regnamespace
    第二組也應只有一列：`return_type = jsonb`、`security_definer = true`、`settings` 包含 `search_path=""`，
    `rpc_accepts_translation`、`analysis_only_check_in`、`authenticated_can_execute` 均為 `true`，`anon_can_execute = false`。
    如果缺列、出現多列或值不同，先停止部署 API，保留錯誤內容交給維護者檢查。
-6. 檢查成功後才部署 PR5 的 API；部署後驗證實際用量，再開放 PR6 入口。這個 PR 只準備資料庫，尚未提供翻譯 API 或畫面。
+6. 檢查成功後才部署 PR #59。這個 PR 會送出 `translation` 用量並開放翻譯入口；已有翻譯紀錄後，不可回退資料庫的用途限制。
 
 0005 同一交易內替換 CHECK 與簽章記帳函式，任一步失敗會整筆回滾；成功後可重跑，既有資料與簽章密碼不變。
 舊 API 仍可記帳，只有成功的 `analysis` 打卡；`translation` 成功或失敗均不打卡、不寫入漏簽扣點。
@@ -284,7 +295,7 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 3. [`supabase/migrations/0002_fix_admin_email_type.sql`](supabase/migrations/0002_fix_admin_email_type.sql)：後台查詢的型別修正，可以安全地重複執行。
 4. [`supabase/migrations/0003_signed_usage_and_tokens.sql`](supabase/migrations/0003_signed_usage_and_tokens.sql)：簽章記帳、代幣帳本、打卡、補簽、兌換與管理員代幣查詢。執行後還要依[簽章密碼與部署順序](#簽章密碼與部署順序)插入簽章密碼。
 5. [`supabase/migrations/0004_user_feedback.sql`](supabase/migrations/0004_user_feedback.sql)：回饋資料表、每日送出上限、個人回饋查詢、管理員分類與 issue 預約函式。依賴前面的 migration，只執行一次；不要重跑整份檔案。
-6. [`supabase/migrations/0005_translation_usage_kind.sql`](supabase/migrations/0005_translation_usage_kind.sql)：擴充翻譯記帳用途，保留既有簽章與打卡條件；可重複執行。依[翻譯用量資料庫升級](#翻譯用量資料庫升級)檢查成功後，才能部署會送出翻譯的新 API。
+6. [`supabase/migrations/0005_translation_usage_kind.sql`](supabase/migrations/0005_translation_usage_kind.sql)：擴充翻譯記帳用途，保留既有簽章與打卡條件；可重複執行。先依[翻譯用量資料庫升級](#翻譯用量資料庫升級)執行並確認成功，再部署 PR #59。
 
 部署網站**不會**自動執行這些 SQL。請勿關閉 RLS，也不要建立讓 `anon` 讀取全部資料的 policy。
 
@@ -333,16 +344,17 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 ## 系統 AI 與額度
 
 - **誰可以用**：用 Google 登入的使用者。沒有登入時使用內建教練。是否能用 AI 只看有沒有登入，與是否開啟雲端同步無關。
-- **額度**：每人預設 **1 美元，累計使用、不會重置**。用完後顯示「AI 額度已用完，請聯絡管理員」，回饋改由內建教練完成。
+- **額度**：每人預設 **1 美元，累計使用、不會重置**。翻譯與其他系統 AI 功能共用額度；用完後一般練習回饋改由內建教練完成，翻譯須兌換額外額度才能繼續。
 - **用量顯示**：登入後、打開「API 費用」畫面時，以及每次呼叫 AI 之後，會更新「已用 / 額度」。數字以伺服器紀錄為準，清除本機紀錄不會重置額度。
 - **額外額度**：代幣兌換的金額會加在基本額度上；兌換成功後，「API 費用」與 AI 使用資格會一起更新。
+- **用量分類**：翻譯同樣計入 AI 費用；管理員後台的用途篩選與明細新增「翻譯」分類，前台文字 AI 用量總額也包含翻譯。
 - **錄音上限**：AI 轉錄的單段音檔上限 4 MB。錄音品質固定為 32 kbps，大約可以錄 17 分鐘；被中斷的錄音會分段保留，每段各自計算上限。
 - **自備金鑰（BYOK）**：目前隱藏（`public/app.js` 的 `ENABLE_BYOK = false`）。舊的設定仍保留在使用者的裝置上，但不會被使用。
 
 ## 打卡與代幣
 
 - 用 Google 登入後，頁首會顯示帳號的代幣餘額與連續天數，點選可打開面板；與本機／雲端同步模式無關。
-- 一天以 **Asia/Taipei** 計算。當天有一次成功且通過伺服器簽章驗證的系統 AI **分析回饋**就自動打卡，一天最多一次；出題、潤稿、語音轉文字及內建教練不算。
+- 一天以 **Asia/Taipei** 計算。當天有一次成功且通過伺服器簽章驗證的系統 AI **分析回饋**就自動打卡，一天最多一次；出題、潤稿、語音轉文字、翻譯及內建教練不算。
 - 連續第 1–5 天各得 **10、20、30、50、80 枚**，第 6 天起每天 **100 枚**。
 - 每漏一天扣最多 **50 枚**，最低扣到 0；下一次打卡重新從第 1 天開始。扣點在下一次帳本寫入時補記，但畫面餘額已包含確定會扣的數字。從未打卡前不會被扣點。
 - 只能花 **200 枚補簽昨天**，並退回昨天實際被扣的代幣；可否補簽以退款後餘額判斷。補簽本身沒有獎勵；今天已打卡才補簽時，會補上接回連續天數後的今日獎勵差額。

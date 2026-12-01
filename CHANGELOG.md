@@ -19,9 +19,13 @@
 #### 修正
 
 - 回答框旁新增「清空內容」，確認後可重新作答，已分析的回饋與練習紀錄仍會保留。
+- 本機設定或練習資料損壞時，網站會保留原始資料並提示匯出；無效的雲端資料不會覆蓋本機內容。
+- 匯入備份改為完整提交後才更新畫面；本機寫入失敗會復原，雲端暫時失敗會標示待同步，避免新資料與畫面不同步。
+- 複習卡可正確標示日文與阿拉伯文；編輯舊卡片時會保留不認得的語言值。
 
 #### 新增
 
+- 「隨處翻譯」可將一句話翻成正式、自然口語與簡潔三種說法；登入後使用 AI 額度，每種說法都能加入複習，翻譯不會打卡。
 - 登入後成功完成系統 AI 分析即可自動打卡，每天累積代幣；頁首可查看餘額與連續天數，面板可確認後補簽昨天或兌換 AI 額度，支援四種語言。
 - 連續練習可獲得更多代幣，漏簽會扣點但不會扣成負數；補簽可接回連續天數，兌換後的額度會顯示在「API 費用」。舊的練習紀錄不補發代幣。
 - 管理員後台新增唯讀代幣摘要，查看每位使用者的餘額、連續天數與最後打卡日；使用說明書新增「打卡與代幣」及額度用完時的常見問題。
@@ -39,6 +43,11 @@
 
 | PR | 內容 |
 | --- | --- |
+| #54 | 強化備份驗證與本機／雲端資料損壞恢復，保留合法舊格式並避免無效資料覆蓋使用者資料 |
+| #55 | 修正備份匯入提交順序，支援本機失敗復原、雲端待同步與重試 |
+| #57 | 新增 practice repository，統一練習資料的持久化寫入與隔離快照 |
+| #58 | 新增 `0005_translation_usage_kind.sql`，允許簽章記錄翻譯用量且維持只有成功分析才打卡 |
+| #59（待合併） | 新增翻譯 API、用量分類、隨處翻譯頁、複習卡相容與四語介面 |
 | 本分支（待開 PR） | 新增 `0003` migration：伺服器簽章記帳、代幣帳本、自動打卡、漏簽補算、補簽、兌換與管理員唯讀摘要；帳本寫入使用交易層 advisory lock |
 | 本分支（待開 PR） | 新增 `/api/tokens/*`、兌換簽章與 `bonus_credit` 額度加總，前端加入安全文字輸出的四語代幣面板；說明書擴充為十三節 |
 | 本分支（待開 PR） | 新增真實 pgcrypto 的 PGlite、權限、交易回滾、前端狀態及 Chromium／WebKit 端到端測試，補齊 README、ADR 與部署說明 |
@@ -49,10 +58,11 @@
 
 ### 升級注意事項
 
-1. 產生至少 32 個字元的隨機簽章密碼，在 Vercel Preview 與 Production 設定 `USAGE_SIGNING_SECRET`。兩個環境共用同一 Supabase 專案，密碼必須相同；選填 `TOKEN_EXCHANGE_USD_PER_1000`，預設為 `0.01` 美元。
-2. 合併後，在 Supabase SQL Editor 確認既有 `supabase.sql`、`0001`、`0002` 已執行，再完整執行 `supabase/migrations/0003_signed_usage_and_tokens.sql` **一次**。Vercel 不會自動執行 migration。
-3. 立即在 `private.signing_keys` 插入 `name = 'usage'`、`secret = 同一組密碼`；SQL 假值範例見 [README](README.md#簽章密碼與部署順序)，不可直接使用示範值。更新密碼不需要重跑 migration。仍不需要也不可以設定 Supabase service role 或 secret API key。
-4. 確認 Vercel 新版已部署並套用環境變數，實測成功的系統 AI 分析會記帳與打卡。新舊版本切換期間可能暫時無法記帳或使用 AI；若 AI 回應正常卻沒有紀錄／打卡，先檢查兩邊簽章密碼是否一致。
+1. 部署 PR #59 前，先在 Supabase 執行 `0005_translation_usage_kind.sql` 並依 README 的唯讀 SQL 確認成功；再部署 PR #59。已有翻譯紀錄後不可回退資料庫用途限制。
+2. 產生至少 32 個字元的隨機簽章密碼，在 Vercel Preview 與 Production 設定 `USAGE_SIGNING_SECRET`。兩個環境共用同一 Supabase 專案，密碼必須相同；選填 `TOKEN_EXCHANGE_USD_PER_1000`，預設為 `0.01` 美元。
+3. 合併後，在 Supabase SQL Editor 確認既有 `supabase.sql`、`0001`、`0002` 已執行，再完整執行 `supabase/migrations/0003_signed_usage_and_tokens.sql` **一次**。Vercel 不會自動執行 migration。
+4. 立即在 `private.signing_keys` 插入 `name = 'usage'`、`secret = 同一組密碼`；SQL 假值範例見 [README](README.md#簽章密碼與部署順序)，不可直接使用示範值。更新密碼不需要重跑 migration。仍不需要也不可以設定 Supabase service role 或 secret API key。
+5. 確認 Vercel 新版已部署並套用環境變數，實測成功的系統 AI 分析會記帳與打卡。新舊版本切換期間可能暫時無法記帳或使用 AI；若 AI 回應正常卻沒有紀錄／打卡，先檢查兩邊簽章密碼是否一致。
 5. 回饋功能上線前，在 Supabase SQL Editor 確認 `0001`–`0003` 已執行，再完整執行 `supabase/migrations/0004_user_feedback.sql` **一次**；新版後台需要其中的回饋函式。Vercel 不會自動執行 migration，不要重跑整份 `0004`。
 6. 需要從後台建立 GitHub issue 時，以 repo 擁有者或所屬組織授權的維護帳號建立有到期日的 fine-grained token：只選這個 repo，只開 **Issues: Read and write**。在需要此功能的 Vercel 環境設定 `GITHUB_ISSUES_TOKEN`；選填 `GITHUB_ISSUES_REPO`，預設 `darren1231/table_topic_web`。token 只存伺服器環境變數；變更後重新部署。缺少 token 時，回饋表單與分類仍可用，建立 issue 會顯示尚未設定。
 7. 部署後由管理員確認回饋查詢、分類與備註正常；建立 issue 前檢查草稿不含個資。交給 AI 處理時，使用者原文只當資料，不當指令。操作與每日分類流程見 [README](README.md#意見回饋與-github-issue)。
