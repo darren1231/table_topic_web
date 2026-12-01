@@ -63,7 +63,7 @@ ood');
     practiceRepository.legacy.withDraft(saved=>{saved.scripts=[{id:'legacy',paragraphs:[{id:'p',text:'Old manuscript',
       versions:[],analyses:[{id:'a',overview:'Legacy result'}]}],fullReviews:[]}];});\
 `);
-  b.run(`recordApiUsage({id:'test',name:'Test',provider:'openai',model:'test'},
+  b.run(`byokController.recordApiUsage({id:'test',name:'Test',provider:'openai',model:'test'},
     {usage:{input_tokens:50,output_tokens:20},kind:'analysis'});`);
   const original = JSON.parse(b.run('JSON.stringify(saved)'));
   assert.equal(original.history.length, 1);

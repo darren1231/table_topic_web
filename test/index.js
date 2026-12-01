@@ -28,6 +28,7 @@ require('./admin-feedback.test.cjs');
 require('./feedback-issue-draft.test.cjs');
 require('./feedback-issue.test.cjs');
 require('./system-ai.test.cjs');
+require('./byok.test.cjs');
 require('./system-ai-integration.test.cjs');
 require('./wake-lock.test.cjs');
 require('./recording-integration.test.cjs');

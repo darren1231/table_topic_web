@@ -239,13 +239,35 @@ function basicEnglishGrammarReview(text){return BuiltinCoach.basicEnglishGrammar
 // Provider boundary: replace these methods with calls to any AI backend later.
 const localProvider = BuiltinCoach.createLocalProvider({questionTemplates,getLanguage:()=>state.language});
 
-function getActiveProject() {
-  const current = aiSettings.projects.find(p => p.id === aiSettings.activeId) || aiSettings.projects[0];
-  let provider = SystemAI.selectProvider({ signedIn: window.tableTopicsCloud?.isSignedIn?.(), enableByok: ENABLE_BYOK, project: current });
-  if (provider === 'system' && systemCreditExhausted) provider = 'builtin';
-  return ENABLE_BYOK && current?.provider === provider ? current : managedProject(provider);
-}
+const byokController = Byok.create({
+  enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
+  getProjects: () => aiSettings.projects,
+  getProject: id => aiSettings.projects.find(project => project.id === id),
+  getActiveProjectId: () => aiSettings.activeId,
+  getActiveProject,
+  getManagedProject: managedProject,
+  updateProject: (id, changes) => Object.assign(aiSettings.projects.find(project => project.id === id), changes),
+  createProject: project => aiSettings.projects.push(project),
+  deleteProject: id => {
+    aiSettings.projects = aiSettings.projects.filter(project => project.id !== id);
+    if (aiSettings.activeId === id) aiSettings.activeId = aiSettings.projects[0].id;
+  },
+  setActiveProject: id => { aiSettings.activeId = id; },
+  persistSettings: persistAISettings, getLocale: () => state.language, t, ui,
+  escapeHtml, safeUrl, finiteNumber, makeId,
+  callSystemText,
+  renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
+  selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
+  normalizeApiUsage, defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
+  setTranscribing: value => { state.isTranscribing = value; }, updateRecorderControls,
+  polishTranscript: polishTranscriptWithAgent, toast
+});
 
+function getActiveProject() {
+  const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
+  return byokController.getActiveProject(current,
+    Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemCreditExhausted);
+}
 function managedProject(provider) {
   const id = `managed_${provider}`;
   let project = aiSettings.projects.find(item => item.id === id && item.provider === provider);
@@ -273,15 +295,7 @@ function initSystemAi() {
   $('#tokenExchangeUnits').oninput = renderTokenUi;
   $('#tokenMakeupButton').onclick = () => runTokenAction('makeup');
   $('#tokenExchangeButton').onclick = () => runTokenAction('exchange');
-  if (!ENABLE_BYOK) {
-    for (const id of ['providerSelect', 'endpointInput', 'apiKeyInput', 'modelSelect', 'transcriptionModelInput', 'transcriptionEndpointInput', 'projectNameInput']) {
-      $(`#${id}`).closest('label').classList.add('hidden');
-      $(`#${id}`).disabled = true;
-    }
-    for (const id of ['newProjectButton', 'deleteProjectButton', 'apiUsageSection', 'testConnectionButton', 'connectionTestStatus']) $(`#${id}`).classList.add('hidden');
-    $('.security-note')?.classList.add('hidden');
-    $('.transcription-settings .field-help')?.classList.add('hidden');
-  }
+  byokController.initialize();
   window.addEventListener('tabletopics:auth', refreshSystemAiUi);
   systemUiReady = true;
   refreshSystemAiUi();
@@ -306,7 +320,7 @@ function refreshSystemAiUi() {
   $('#systemAiSigninButton').classList.toggle('hidden', signedIn);
   renderSystemBalance();
   renderTokenUi();
-  if (!ENABLE_BYOK) renderManagedProjectSettings();
+  byokController.refreshManagedSettings(renderManagedProjectSettings);
   if (changedIdentity && signedIn) { void refreshSystemBalance(); void refreshTokenStatus(); }
 }
 
@@ -628,64 +642,8 @@ function renderSystemUsageDashboard() {
 }
 function extractJson(text) { return CoachParsing.extractJson(text); }
 function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage);}
-function recordApiUsage(project, {
-  usage = {},
-  status = 'success',
-  error = '',
-  kind = 'agent',
-  startedAt = Date.now()
-} = {}) {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    const tokens = normalizeApiUsage(usage),
-      inputRate = Math.max(0, Number(project.inputTokenRate) || 0),
-      outputRate = Math.max(0, Number(project.outputTokenRate) || 0),
-      cost = tokens.inputTokens / 1e6 * inputRate + tokens.outputTokens / 1e6 * outputRate;
-    saved.apiUsage.unshift({
-      id: makeId('usage'),
-      createdAt: new Date().toISOString(),
-      projectId: project.id || '',
-      projectName: project.name || '',
-      provider: project.provider || '',
-      model: project.model || '',
-      kind,
-      status,
-      error: String(error || ''),
-      inputTokens: tokens.inputTokens,
-      outputTokens: tokens.outputTokens,
-      inputRate,
-      outputRate,
-      estimatedCost: cost,
-      priced: Boolean(inputRate || outputRate),
-      durationMs: Date.now() - startedAt
-    });
-    saved.apiUsage = saved.apiUsage.slice(0, 2000);
-    return true;
-  });
-  if (!outcome) return;
-  renderApiUsageDashboard();
-}
 async function callAgent(instruction, project = getActiveProject(), kind = 'agent') {
-  if (!ENABLE_BYOK) project = getActiveProject();
-  if (project.provider === 'system') return callSystemText(instruction, project, kind);
-  if (!ENABLE_BYOK) throw Object.assign(new Error(t('systemAi.signInHint')), SystemAI.interpretResponse(systemCreditExhausted ? 402 : 401));
-  if (!project.apiKey || !project.endpoint || !project.model) throw new Error('請先完成 API Key、Endpoint 與模型設定');
-  const system = `${project.prompt || ui(DEFAULT_PROMPT,DEFAULT_PROMPT_EN)}\n${ui('請嚴格依照要求輸出，不要使用 Markdown code fence。','Follow the requested output format exactly. Do not use Markdown code fences.')}`;
-  const startedAt=Date.now();let response,data,recorded=false;
-  try{
-  if (project.provider === 'openai') {
-    response = await fetch(project.endpoint, {method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${project.apiKey}`},body:JSON.stringify({model:project.model,instructions:system,input:instruction})});
-  } else if (project.provider === 'anthropic') {
-    response = await fetch(project.endpoint, {method:'POST',headers:{'Content-Type':'application/json','x-api-key':project.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:project.model,max_tokens:5000,system,messages:[{role:'user',content:instruction}]})});
-  } else {
-    response = await fetch(project.endpoint, {method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${project.apiKey}`},body:JSON.stringify({model:project.model,messages:[{role:'system',content:system},{role:'user',content:instruction}],temperature:.7})});
-  }
-  data = await response.json().catch(() => ({}));
-  if (!response.ok){const message=data?.error?.message||data?.message||`API 錯誤 ${response.status}`;recordApiUsage(project,{usage:data?.usage,status:'error',error:message,startedAt});recorded=true;throw new Error(message);}
-  recordApiUsage(project,{usage:data?.usage,status:'success',startedAt});recorded=true;
-  if (project.provider === 'openai') return data.output_text || data.output?.flatMap(x=>x.content||[]).map(x=>x.text).filter(Boolean).join('') || '';
-  if (project.provider === 'anthropic') return data.content?.map(x=>x.text||'').join('') || '';
-  return data.choices?.[0]?.message?.content || '';
-  }catch(error){if(!recorded)recordApiUsage(project,{status:'error',error:error.message,startedAt});throw error;}
+  return byokController.callAgent(instruction, project, kind, systemCreditExhausted);
 }
 const aiProvider = {
   async generateQuestions(topic, language, count=3) {
@@ -969,141 +927,24 @@ ${escapeHtml(m.improve || '舊紀錄沒有保存這項回饋')}\
 function persistAISettings() {
   if (!dataRecovery.isWriteBlocked(AI_CONFIG_KEY)) dataRecovery.write(AI_CONFIG_KEY, JSON.stringify(aiSettings));
 }
-function providerDefaults(provider){return provider==='openai'?{model:'gpt-5.4-mini',endpoint:'https://api.openai.com/v1/responses',transcriptionModel:'gpt-4o-mini-transcribe',transcriptionEndpoint:'https://api.openai.com/v1/audio/transcriptions'}:provider==='anthropic'?{model:'claude-sonnet-4-5',endpoint:'https://api.anthropic.com/v1/messages',transcriptionModel:'',transcriptionEndpoint:''}:provider==='compatible'?{model:'openai/gpt-4.1',endpoint:'https://models.github.ai/inference/chat/completions',transcriptionModel:'whisper-1',transcriptionEndpoint:''}:{model:'',endpoint:'',transcriptionModel:'',transcriptionEndpoint:''};}
-const OPENAI_PRICING_URL='https://developers.openai.com/api/docs/pricing?latest-pricing=batch';
-const CLAUDE_PRICING_URL='https://platform.claude.com/docs/en/about-claude/pricing';
-const MODEL_OPTIONS={
-  builtin:[['','內建教練（不使用模型）']],
-  openai:[['gpt-5.6-sol','GPT-5.6 Sol'],['gpt-5.6-terra','GPT-5.6 Terra'],['gpt-5.6-luna','GPT-5.6 Luna'],['gpt-5.4','GPT-5.4'],['gpt-5.4-mini','GPT-5.4 mini'],['gpt-5.4-nano','GPT-5.4 nano'],['gpt-5.2','GPT-5.2'],['gpt-5.1','GPT-5.1'],['gpt-5','GPT-5'],['gpt-5-mini','GPT-5 mini'],['gpt-5-nano','GPT-5 nano'],['gpt-4.1','GPT-4.1'],['gpt-4.1-mini','GPT-4.1 mini'],['gpt-4.1-nano','GPT-4.1 nano'],['gpt-4o','GPT-4o'],['gpt-4o-mini','GPT-4o mini'],['o3','o3'],['o4-mini','o4-mini']],
-  anthropic:[['claude-opus-4-6','Claude Opus 4.6'],['claude-sonnet-4-6','Claude Sonnet 4.6'],['claude-opus-4-5','Claude Opus 4.5'],['claude-sonnet-4-5','Claude Sonnet 4.5'],['claude-haiku-4-5','Claude Haiku 4.5'],['claude-opus-4-1','Claude Opus 4.1'],['claude-opus-4-0','Claude Opus 4'],['claude-sonnet-4-0','Claude Sonnet 4'],['claude-3-7-sonnet-latest','Claude Sonnet 3.7'],['claude-3-5-haiku-latest','Claude Haiku 3.5'],['claude-3-haiku-20240307','Claude Haiku 3']],
-  compatible:[['openai/gpt-4.1','GitHub Models · GPT-4.1'],['openai/gpt-4.1-mini','GitHub Models · GPT-4.1 mini'],['meta/llama-4-scout-17b-16e-instruct','GitHub Models · Llama 4 Scout']]
-};
-const MODEL_PRICING={
-  'gpt-5.6-sol':{input:5,cachedInput:.5,cacheWrite:6.25,output:30,longContext:{input:10,cachedInput:1,cacheWrite:12.5,output:45},provider:'OpenAI',url:OPENAI_PRICING_URL,note:'Standard · Short context'},
-  'gpt-5.6-terra':{input:2,cachedInput:.2,cacheWrite:2.5,output:12,longContext:{input:4,cachedInput:.4,cacheWrite:5,output:18},provider:'OpenAI',url:OPENAI_PRICING_URL,note:'Standard · Short context'},
-  'gpt-5.6-luna':{input:.2,cachedInput:.02,cacheWrite:.25,output:1.2,longContext:{input:.4,cachedInput:.04,cacheWrite:.5,output:1.8},provider:'OpenAI',url:OPENAI_PRICING_URL,note:'Standard · Short context'},
-  'gpt-5.4':{input:2.5,output:15,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5.4-mini':{input:.75,output:4.5,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5.4-nano':{input:.2,output:1.25,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5.2':{input:1.75,output:14,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5.1':{input:1.25,output:10,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5':{input:1.25,output:10,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5-mini':{input:.25,output:2,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-5-nano':{input:.05,output:.4,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-4.1':{input:2,output:8,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-4.1-mini':{input:.4,output:1.6,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-4.1-nano':{input:.1,output:.4,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-4o':{input:2.5,output:10,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'gpt-4o-mini':{input:.15,output:.6,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'o3':{input:2,output:8,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'o4-mini':{input:1.1,output:4.4,provider:'OpenAI',url:OPENAI_PRICING_URL},
-  'claude-opus-4-6':{input:5,output:25,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-sonnet-4-6':{input:3,output:15,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-opus-4-5':{input:5,output:25,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-sonnet-4-5':{input:3,output:15,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-haiku-4-5':{input:1,output:5,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-opus-4-1':{input:15,output:75,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-opus-4-0':{input:15,output:75,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-sonnet-4-0':{input:3,output:15,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-3-7-sonnet-latest':{input:3,output:15,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-3-5-haiku-latest':{input:.8,output:4,provider:'Anthropic',url:CLAUDE_PRICING_URL},
-  'claude-3-haiku-20240307':{input:.25,output:1.25,provider:'Anthropic',url:CLAUDE_PRICING_URL}
-};
-function populateModelSelect(provider,currentModel=''){const select=$('#modelSelect'),options=MODEL_OPTIONS[provider]||[];select.innerHTML=options.map(([value,label])=>`<option value="${escapeHtml(value)}">${escapeHtml(label)} · ${escapeHtml(value||ui('免設定','No model required'))}</option>`).join('')+`<option value="__custom__">${ui('其他／自訂模型…','Other / custom model…')}</option>`;const known=options.some(([value])=>value===currentModel);select.value=known?currentModel:'__custom__';$('#modelInput').classList.toggle('hidden',known);$('#modelInput').value=known?'':currentModel;}
-function selectedModel(){return $('#modelSelect').value==='__custom__'?$('#modelInput').value.trim():$('#modelSelect').value;}
-function applySelectedModelPricing({preserveExisting=false}={}){const model=selectedModel(),pricing=MODEL_PRICING[model],input=$('#costInputRate'),output=$('#costOutputRate'),hint=$('#modelPricingHint');if(pricing){if(!preserveExisting||(!Number(input.value)&&!Number(output.value))){input.value=pricing.input;output.value=pricing.output;}hint.innerHTML=`${ui('已自動填入','Auto-filled from')} ${escapeHtml(pricing.provider)}${pricing.note?` · ${escapeHtml(pricing.note)}`:''} · <a href="${escapeHtml(safeUrl(pricing.url))}" target="_blank" rel="noopener">${ui('查看官方計價','Official pricing')}</a> · ${ui('仍可自行修改','You can edit these rates')}`;}else{if(!preserveExisting){input.value='';output.value='';}hint.textContent=model?ui('這個模型沒有可驗證的預設費率，請依供應商最新計價自行填寫。','No verified preset is available for this model. Enter the provider’s latest rates.'):ui('內建教練不會產生 API 費用。','The built-in coach has no API cost.');}renderApiUsageDashboard();}
-function formatTokenCount(value){return new Intl.NumberFormat(state.language).format(finiteNumber(value));}
-function filteredApiUsage() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const period = $('#apiUsagePeriod')?.value || 'month',
-    kind = $('#apiUsageKind')?.value || 'all',
-    now = Date.now(),
-    month = new Date().toISOString().slice(0, 7);
-  return (saved.apiUsage || []).filter(item => {
-    if (kind !== 'all' && (kind === 'agent'
-      ? item.kind === 'transcription' : item.kind !== kind)) return false;
-    if (period === 'month') return item.createdAt?.startsWith(month);
-    if (period === 'all') return true;
-    return now - new Date(item.createdAt).getTime() <= Number(period) * 86400000;
-  });
-}
 function renderApiUsageDashboard() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  if (!ENABLE_BYOK) return renderSystemUsageDashboard();
-  if (!$('#apiUsageList')) return;
-  const all = saved.apiUsage || [],
-    usage = filteredApiUsage(),
-    month = new Date().toISOString().slice(0, 7),
-    monthCost = all.filter(item => item.createdAt?.startsWith(month)).reduce((total, item) => total + finiteNumber(item.estimatedCost), 0),
-    sum = key => usage.reduce((total, item) => total + finiteNumber(item[key]), 0),
-    inputTokens = sum('inputTokens'),
-    outputTokens = sum('outputTokens'),
-    totalCost = sum('estimatedCost');
-  $('#apiUsageCalls').textContent = formatTokenCount(usage.length);
-  $('#apiUsageInputTokens').textContent = formatTokenCount(inputTokens);
-  $('#apiUsageOutputTokens').textContent = formatTokenCount(outputTokens);
-  $('#apiUsageTotalCost').textContent = `US$${finiteNumber(totalCost).toFixed(6)}`;
-  $('#headerApiCost').textContent = `US$${finiteNumber(monthCost).toFixed(4)}`;
-  $('#apiUsageList').innerHTML = usage.length ? usage.map(item => {
-    const inputCost = finiteNumber(item.inputTokens) / 1e6 * finiteNumber(item.inputRate),
-      outputCost = finiteNumber(item.outputTokens) / 1e6 * finiteNumber(item.outputRate),
-      priced = item.priced || item.inputRate || item.outputRate,
-      cost = value => priced ? `US$${finiteNumber(value).toFixed(6)}` : ui('未設定費率', 'No rate');
-    return `\
-<tr><td><strong>\
-${escapeHtml(new Date(item.createdAt).toLocaleString(state.language))}\
-</strong><small>\
-${escapeHtml(item.projectName || '—')}\
- · \
-${item.kind === 'transcription' ? ui('語音轉文字', 'Transcription') : ui('文字 Agent', 'Text agent')}\
-</small></td><td><strong>\
-${escapeHtml(item.model || item.provider || 'API')}\
-</strong><small>\
-${escapeHtml(item.provider || '')}\
-</small></td><td><b>\
-${cost(inputCost)}\
-</b><small>\
-${formatTokenCount(item.inputTokens)}\
- tokens × US$\
-${finiteNumber(item.inputRate).toFixed(2)}\
-/1M</small></td><td><b>\
-${cost(outputCost)}\
-</b><small>\
-${formatTokenCount(item.outputTokens)}\
- tokens × US$\
-${finiteNumber(item.outputRate).toFixed(2)}\
-/1M</small></td><td class="api-ledger-total">\
-${cost(finiteNumber(item.estimatedCost))}\
-</td><td><span class="api-ledger-state \
-${safeClass(item.status, ['success', 'error'], 'error')}\
-">\
-${item.status === 'success' ? ui('成功', 'Success') : ui('失敗', 'Failed')}\
-</span>\
-${item.error ? `<small class="api-call-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</small>` : ''}\
-</td></tr>\
-`;
-  }).join('') : `<tr><td colspan="6" class="empty">${ui('這個期間還沒有 API 呼叫紀錄。', 'No API calls in this period.')}</td></tr>`;
+  return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
 }
-
-function loadProjectCostRates(project){$('#costInputRate').value=project.inputTokenRate??'';$('#costOutputRate').value=project.outputTokenRate??'';applySelectedModelPricing({preserveExisting:true});}
-function renderProjectSettings(){if(!ENABLE_BYOK)return renderManagedProjectSettings(true);const select=$('#projectSelect');select.innerHTML=aiSettings.projects.map(p=>`<option value="${escapeHtml(safeDataId(p.id))}">${escapeHtml(p.name)}</option>`).join('');select.value=aiSettings.activeId;loadProjectForm();const p=getActiveProject();$('#activeProjectLabel').textContent=p.name;}
-function loadProjectForm(){if(!ENABLE_BYOK)return renderManagedProjectSettings(true);const p=aiSettings.projects.find(x=>x.id===$('#projectSelect').value)||getActiveProject();const defaults=providerDefaults(p.provider);$('#projectNameInput').value=p.name;$('#providerSelect').value=p.provider;populateModelSelect(p.provider,p.model||defaults.model||'');$('#endpointInput').value=p.endpoint||'';$('#apiKeyInput').value=p.apiKey||'';$('#transcriptionModeSelect').value=p.transcriptionMode||'browser';$('#transcriptionModelInput').value=p.transcriptionModel||defaults.transcriptionModel||'';$('#transcriptionEndpointInput').value=p.transcriptionEndpoint||defaults.transcriptionEndpoint||'';$('#smartCorrectionInput').checked=p.smartCorrection!==false;$('#promptInput').value=(state.language==='en-US'&&p.prompt===DEFAULT_PROMPT)?DEFAULT_PROMPT_EN:(p.prompt||ui(DEFAULT_PROMPT,DEFAULT_PROMPT_EN));loadProjectCostRates(p);syncTranscriptionQuickPicker();}
-function saveProject(){if(!ENABLE_BYOK)return saveManagedProject();const id=$('#projectSelect').value;const p=aiSettings.projects.find(x=>x.id===id);if(!p)return;p.name=$('#projectNameInput').value.trim()||'未命名專案';p.provider=$('#providerSelect').value;p.model=selectedModel();p.endpoint=$('#endpointInput').value.trim();p.apiKey=$('#apiKeyInput').value.trim();p.transcriptionMode=$('#transcriptionModeSelect').value;p.transcriptionModel=$('#transcriptionModelInput').value.trim();p.transcriptionEndpoint=$('#transcriptionEndpointInput').value.trim();p.smartCorrection=$('#smartCorrectionInput').checked;p.prompt=$('#promptInput').value.trim()||DEFAULT_PROMPT;p.inputTokenRate=Math.max(0,Number($('#costInputRate').value)||0);p.outputTokenRate=Math.max(0,Number($('#costOutputRate').value)||0);aiSettings.activeId=id;persistAISettings();renderProjectSettings();syncTranscriptionQuickPicker();$('#settingsDialog').close();toast(`已啟用「${p.name}」`);}
-function setConnectionTestStatus(type,title,detail){const box=$('#connectionTestStatus');box.className=`connection-test-status ${type}`;$('#connectionTestIcon').textContent=type==='success'?'✓':type==='error'?'!':'⋯';$('#connectionTestTitle').textContent=title;$('#connectionTestDetail').textContent=detail||'';}
-async function testAgentConnection(){
-  if(!ENABLE_BYOK)return;
-  const btn=$('#testConnectionButton'),draft={name:$('#projectNameInput').value,provider:$('#providerSelect').value,model:selectedModel(),endpoint:$('#endpointInput').value.trim(),apiKey:$('#apiKeyInput').value.trim(),prompt:$('#promptInput').value,inputTokenRate:Math.max(0,Number($('#costInputRate').value)||0),outputTokenRate:Math.max(0,Number($('#costOutputRate').value)||0)};
-  if(draft.provider==='builtin'){setConnectionTestStatus('success',ui('內建教練可以使用','Built-in coach is ready'),ui('內建模式不需要 API Key 或網路連線。','Built-in mode does not require an API key or network connection.'));return;}
-  const missing=[!draft.apiKey&&'API Key',!draft.endpoint&&'Endpoint',!draft.model&&ui('模型','Model')].filter(Boolean);
-  if(missing.length){setConnectionTestStatus('error',ui('設定尚未完成','Configuration is incomplete'),ui(`請先填寫：${missing.join('、')}`,`Please provide: ${missing.join(', ')}`));return;}
-  btn.disabled=true;btn.textContent=ui('測試中⋯','Testing…');setConnectionTestStatus('testing',ui('正在測試 API 連線…','Testing API connection…'),ui('正在驗證 Endpoint、模型與 API Key，最多等待 20 秒。','Checking the endpoint, model, and API key. This can take up to 20 seconds.'));
-  const startedAt=Date.now();
-  try{await Promise.race([callAgent('Reply with only OK.',draft),new Promise((_,reject)=>setTimeout(()=>reject(new Error(ui('連線逾時（20 秒）','Connection timed out after 20 seconds'))),20000))]);const seconds=((Date.now()-startedAt)/1000).toFixed(1);setConnectionTestStatus('success',ui('API 連線成功','API connection successful'),ui(`API Key、Endpoint 與模型均可使用，回應時間 ${seconds} 秒。`,`The API key, endpoint, and model are working. Response time: ${seconds}s.`));}
-  catch(error){setConnectionTestStatus('error',ui('API 連線失敗','API connection failed'),error.message||ui('發生未知錯誤，請檢查設定。','An unknown error occurred. Check your settings.'));}
-  finally{btn.disabled=false;btn.textContent=ui('測試連線','Test connection');}
+function formatTokenCount(value) {
+  return new Intl.NumberFormat(state.language).format(finiteNumber(value));
 }
-function setTranscriptionApiStatus(message,type=''){const el=$('#transcriptionApiStatus');if(!el)return;el.textContent=message;el.className=`transcription-api-status ${type}`.trim();}
-function syncTranscriptionQuickPicker(){if(!ENABLE_BYOK)return syncManagedTranscriptionPicker();const p=getActiveProject();if($('#transcriptionModeQuick'))$('#transcriptionModeQuick').value=p.transcriptionMode||'browser';if((p.transcriptionMode||'browser')==='api')setTranscriptionApiStatus(ui(`API 模式已啟用：${p.transcriptionModel||'尚未設定模型'}`,`API mode enabled: ${p.transcriptionModel||'model not configured'}`));else setTranscriptionApiStatus(ui('目前使用瀏覽器即時辨識，不會呼叫 Audio API。','Browser live recognition is active. The Audio API will not be called.'));}
+function renderProjectSettings() {
+  return byokController.renderProjectSettings(renderManagedProjectSettings);
+}
+function syncTranscriptionQuickPicker() {
+  return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+}
+function setTranscriptionApiStatus(message, type = '') {
+  const element = $('#transcriptionApiStatus');
+  if (!element) return;
+  element.textContent = message;
+  element.className = "transcription-api-status " + type.trim();
+}
 function closeSettingsMenu(){const menu=$('#settingsMenu'),button=$('#settingsButton');menu.classList.add('hidden');button.setAttribute('aria-expanded','false');}
 function initSettings() {
   renderProjectSettings();
@@ -1129,61 +970,7 @@ function initSettings() {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeSettingsMenu();
   });
-  $('#projectSelect').onchange = () => {
-    loadProjectForm();
-    $('#connectionTestStatus').classList.add('hidden');
-  };
-  $('#providerSelect').onchange = e => {
-    const d = providerDefaults(e.target.value);
-    populateModelSelect(e.target.value, d.model);
-    applySelectedModelPricing();
-    $('#endpointInput').value = d.endpoint;
-    $('#connectionTestStatus').classList.add('hidden');
-  };
-  $('#modelSelect').onchange = e => {
-    $('#modelInput').classList.toggle('hidden', e.target.value !== '__custom__');
-    if (e.target.value === '__custom__') $('#modelInput').focus();
-    applySelectedModelPricing();
-    $('#connectionTestStatus').classList.add('hidden');
-  };
-  $('#newProjectButton').onclick = () => {
-    const p = {
-      id: `p_${Date.now()}`,
-      name: '新 AI 專案',
-      provider: 'openai',
-      apiKey: '',
-      prompt: DEFAULT_PROMPT,
-      ...providerDefaults('openai')
-    };
-    aiSettings.projects.push(p);
-    aiSettings.activeId = p.id;
-    persistAISettings();
-    renderProjectSettings();
-  };
-  $('#deleteProjectButton').onclick = () => {
-    if (aiSettings.projects.length === 1) return toast('至少保留一個專案');
-    aiSettings.projects = aiSettings.projects.filter(p => p.id !== $('#projectSelect').value);
-    aiSettings.activeId = aiSettings.projects[0].id;
-    persistAISettings();
-    renderProjectSettings();
-  };
-  $('#saveProjectButton').onclick = saveProject;
-  $('#toggleKeyButton').onclick = () => {
-    const i = $('#apiKeyInput');
-    i.type = i.type === 'password' ? 'text' : 'password';
-    $('#toggleKeyButton').textContent = i.type === 'password' ? '顯示' : '隱藏';
-  };
-  $('#modelInput').onchange = () => applySelectedModelPricing();
-  $('#testConnectionButton').onclick = testAgentConnection;
-  ['costInputRate', 'costOutputRate'].forEach(id => $(`#${id}`).oninput = () => {
-    const p = aiSettings.projects.find(item => item.id === $('#projectSelect').value);
-    if (p) {
-      p.inputTokenRate = Math.max(0, Number($('#costInputRate').value) || 0);
-      p.outputTokenRate = Math.max(0, Number($('#costOutputRate').value) || 0);
-      persistAISettings();
-    }
-    renderApiUsageDashboard();
-  });
+  byokController.initializeSettings();
   const openUsage = openApiUsage;
   $('#apiUsageButton').onclick = openUsage;
   $('#openApiUsageButton').onclick = openUsage;
@@ -1425,10 +1212,15 @@ async function polishTranscriptWithAgent(rawText,project){
   if(project.smartCorrection===false)return rawText;
   try{const instruction=`This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript. Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments. Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese. If the speaker switches languages within a sentence, keep that mixed-language structure. Do not add ideas, remove meaning, summarize, or change the speaker's style.\n\nRAW TRANSCRIPT:\n${rawText}`;const polished=(await callAgent(instruction,project,'polish')).trim();if(!polished)return rawText;const rawCjk=(rawText.match(/[\u3400-\u9fff]/g)||[]).length,polishedCjk=(polished.match(/[\u3400-\u9fff]/g)||[]).length,rawLatin=(rawText.match(/[A-Za-z]/g)||[]).length,polishedLatin=(polished.match(/[A-Za-z]/g)||[]).length;if((rawCjk>3&&polishedCjk<rawCjk*.8)||(rawLatin>8&&polishedLatin<rawLatin*.8)){toast(ui('偵測到 Agent 可能改變原語言，已保留 Audio API 原始逐字稿','The Agent may have changed the spoken language, so the original Audio API transcript was kept.'));return rawText;}return polished;}catch(e){if(e.systemHandled)return rawText;toast(`${ui('Agent 智慧校正失敗，保留原始轉錄','Agent cleanup failed; keeping the raw transcript')}: ${e.message}`);return rawText;}
 }
-async function transcribeAudioBlobV2(blob,project){
-  if (!ENABLE_BYOK || project.provider === 'system') return transcribeWithSystem(blob, project);
-  state.isTranscribing=true;updateRecorderControls();setTranscriptionApiStatus(ui(`正在呼叫 Audio API：${project.transcriptionModel}`,`Calling Audio API: ${project.transcriptionModel}`),'calling');$('#recordStatus').textContent=ui('第一階段：正在進行 Audio-to-Text⋯','Stage 1: Audio-to-Text in progress…');
-  try{const type=blob.type||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';const form=new FormData();form.append('file',blob,`recording.${ext}`);form.append('model',project.transcriptionModel);form.append('prompt','Use natural punctuation and preserve all spoken content. Automatically detect each spoken language. Never translate. Keep Chinese as Chinese, English as English, and preserve mixed Chinese-English sentences.');const startedAt=Date.now();const response=await fetch(project.transcriptionEndpoint,{method:'POST',headers:{Authorization:`Bearer ${project.apiKey}`},body:form});const data=await response.json().catch(()=>({}));const transcriptionError=data?.error?.message||data?.message||`HTTP ${response.status}`;recordApiUsage({...project,model:project.transcriptionModel},{usage:data?.usage,status:response.ok?'success':'error',error:response.ok?'':transcriptionError,kind:'transcription',startedAt});if(!response.ok)throw new Error(transcriptionError);const rawText=String(data.text||data.transcript||data.output_text||'').trim();if(!rawText)throw new Error(ui('Audio API 沒有回傳逐字稿','Audio API returned no transcript'));let finalText=rawText;if(project.smartCorrection!==false){$('#recordStatus').textContent=ui('第二階段：Agent 正在校正文字與標點⋯','Stage 2: Agent is correcting text and punctuation…');setTranscriptionApiStatus(ui(`Audio API 成功，正在使用 Agent 智慧校正⋯`,`Audio API succeeded; Agent cleanup in progress…`),'calling');finalText=await polishTranscriptWithAgent(rawText,project);}const previous=$('#transcript').value.trim();$('#transcript').value=previous?`${previous}\n${finalText}`:finalText;updateCharCount();const time=new Intl.DateTimeFormat(state.language,{hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date());setTranscriptionApiStatus(ui(`✓ Audio API 已成功調用 · ${project.transcriptionModel} · ${time} · ${((Date.now()-startedAt)/1000).toFixed(1)} 秒`,`✓ Audio API called successfully · ${project.transcriptionModel} · ${time} · ${((Date.now()-startedAt)/1000).toFixed(1)}s`),'success');$('#recordStatus').textContent=ui('智慧轉錄完成，可繼續錄製','Smart transcription complete. You can continue recording.');}catch(e){setTranscriptionApiStatus(`${ui('Audio API 調用失敗','Audio API call failed')}: ${e.message}`,'error');toast(`${ui('Audio-to-Text 失敗','Audio-to-Text failed')}: ${e.message}`);$('#recordStatus').textContent=ui('轉錄失敗，請檢查 Endpoint、模型與 API Key','Transcription failed. Check endpoint, model, and API key.');}finally{state.isTranscribing=false;state.audioChunks=[];updateRecorderControls();}
+async function transcribeAudioBlobV2(blob, project) {
+  return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem, {
+    appendTranscript(text) {
+      const previous = $('#transcript').value.trim();
+      $('#transcript').value = previous ? previous + '\n' + text : text;
+      updateCharCount();
+    },
+    clearChunks() { state.audioChunks = []; }
+  });
 }
 async function startRecording() {
   if (state.isRecording||apiStarting||(state.isTranscribing&&activeTranscriptionMode()!=='api')) return;
@@ -1982,9 +1774,8 @@ function init() {
   initFeedback();
   renderVersionHistory();$('#versionHistoryButton').onclick=()=>{closeSettingsMenu();renderVersionHistory();$('#versionHistoryDialog').showModal();};$('#closeVersionHistoryButton').onclick=()=>$('#versionHistoryDialog').close();
   syncTranscriptionQuickPicker();
-  $('#transcriptionModeQuick').onchange=e=>{const p=getActiveProject(),d=providerDefaults(p.provider);p.transcriptionMode=e.target.value;p.transcriptionModel||=d.transcriptionModel;p.transcriptionEndpoint||=d.transcriptionEndpoint;persistAISettings();$('#transcriptionModeSelect').value=e.target.value;$('#transcriptionModelInput').value=p.transcriptionModel||'';$('#transcriptionEndpointInput').value=p.transcriptionEndpoint||'';syncTranscriptionQuickPicker();toast(ui(e.target.value==='api'?'已切換為 API 高品質轉錄':'已切換為瀏覽器即時辨識',e.target.value==='api'?'API transcription enabled':'Browser live recognition enabled'));};
+  $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
-  $('#providerSelect').addEventListener('change',e=>{const d=providerDefaults(e.target.value);if(d.transcriptionModel)$('#transcriptionModelInput').value=d.transcriptionModel;if(d.transcriptionEndpoint)$('#transcriptionEndpointInput').value=d.transcriptionEndpoint;});
   updateReviewBadge();renderCalendar();initReviewLibrary();renderReviewPage();
   navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
     allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],

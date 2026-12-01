@@ -33,7 +33,7 @@
 
 ### 明列的舊寫入者（後續逐項移除 withDraft）
 
-- BYOK 用量：recordApiUsage；清除用量事件：initSettings。
+- BYOK 用量由 `public/byok.js` 的 `recordApiUsage` 寫入；清除用量仍由 `initSettings` 協調。
 - 練習卡：toggleReviewCard、toggleGrammarReviewCard。
 - 複習／卡片庫：rateReview、bindLibraryActions、trashReviewCards、restoreReviewCards。
 - 複習／卡片庫：permanentlyDeleteCards、saveLibraryEditor、bulkSetStatus、bulkSetDueDate。

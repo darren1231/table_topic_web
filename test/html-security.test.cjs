@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { app, Element } = require('./helpers/frontend.cjs');
+const Byok = require('../public/byok.js');
+const SystemAI = require('../public/system-ai.js');
+const HtmlUtils = require('../public/html-utils.js');
+const CoachParsing = require('../public/coach-parsing.js');
 const parser = import('parse5');
 const attack = '<img src=x onerror=alert(1)> " onmouseover="x';
 const date = '2026-11-10T04:00:00.000Z';
@@ -25,13 +29,39 @@ async function safeHtml(html) {
   return root;
 }
 
-function fixture(enableByok = false, storageEntries) {
-  const b = app({ signedIn: false, now: date, enableByok, storageEntries });
+function fixture(storageEntries) {
+  const b = app({ signedIn: false, now: date, storageEntries });
   b.nodes.set('#historyCoachReport', new Element());
   b.nodes.set('#revealAnswerButton', new Element());
   for (const id of ['scriptProjectList', 'scriptParagraphList', 'fullScriptReviewResult']) b.nodes.set(`#${id}`, new Element());
   b.context.payload = attack;
   return b;
+}
+
+function createByok(b) {
+  const projects = b.run('aiSettings.projects');
+  return Byok.create({ enabled: true, document: b.context.document,
+    fetch: (...args) => b.context.fetch(...args), repository: b.run('practiceRepository'),
+    getProjects: () => projects, getProject: id => projects.find(project => project.id === id),
+    getActiveProjectId: () => projects[0]?.id,
+    getActiveProject: () => projects.find(project => project.id === projects[0]?.id),
+    getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
+    updateProject: (id, changes) => Object.assign(projects.find(project => project.id === id), changes),
+    createProject: project => projects.push(project),
+    deleteProject: id => { for (let i = projects.length - 1; i >= 0; i--) if (projects[i].id === id) projects.splice(i, 1); },
+    setActiveProject: id => { projects.activeId = id; }, persistSettings() {},
+    getLocale: () => 'en-US', t: (...args) => b.context.I18n.translate(...args),
+    ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
+    safeUrl: HtmlUtils.safeUrl, finiteNumber: (value, fallback = 0) => {
+      const number = Number(value); return Number.isFinite(number) ? number : fallback;
+    }, makeId: () => 'usage-test',
+    callSystemText: async () => '', renderSystemUsageDashboard() {},
+    renderManagedProjectSettings() {}, selectProvider: SystemAI.selectProvider,
+    interpretResponse: SystemAI.interpretResponse,
+    normalizeApiUsage: CoachParsing.normalizeApiUsage,
+    defaultPrompts: { zh: 'Chinese coach prompt', en: 'English coach prompt' },
+    setTranscribing() {}, updateRecorderControls() {}, polishTranscript: async text => text,
+    toast() {} });
 }
 
 test('history, detail and day views encode stored fields and format only finite scores', async () => {
@@ -67,8 +97,8 @@ ayload}];}); state.libraryStatus=\"all\"; renderReviewLibrary();");
   await safeHtml(b.get('#reviewLibrary').innerHTML);
 });
 
-test('legacy API usage and project renderers cannot inject error attributes, status classes or IDs', async () => {
-  const b = fixture(true);
+test('BYOK API usage and project renderers reject unsafe data through the module interface', async () => {
+  const b = fixture(), byok = createByok(b), projects = b.run('aiSettings.projects');
   b.run(`\
 practiceRepository.legacy.withDraft(saved => {saved.apiUsage=[{createdAt:'\
 ${date}\
@@ -76,24 +106,24 @@ ${date}\
 tRate:'Infinity',outputRate:payload,estimatedCost:'Infinity',priced:true}];});\
 `);
   b.get('#apiUsagePeriod').value = 'all'; b.get('#apiUsageKind').value = 'all';
-  b.run('renderApiUsageDashboard();');
+  byok.renderApiUsageDashboard();
   await safeHtml(b.get('#apiUsageList').innerHTML);
   assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get('#apiUsageList').innerHTML));
-  b.run("practiceRepository.legacy.withDraft(saved => {saved.apiUsage[0].status=\"success malicious-class\";}); renderApiUsageDashboard();");
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.apiUsage[0].status=\"success malicious-class\";});");
+  byok.renderApiUsageDashboard();
   await safeHtml(b.get('#apiUsageList').innerHTML);
-  b.run('aiSettings={activeId:payload,projects:[{id:payload,name:payload,provider:"builtin"}]}; renderProjectSettings();');
+  projects[0].id = attack; projects[0].name = attack;
+  byok.renderProjectSettings();
   await safeHtml(b.get('#projectSelect').innerHTML);
 });
 
-test('pricing URLs are restricted to HTTP(S) and pricing text is encoded', async () => {
-  const b = fixture();
-  b.run('MODEL_PRICING["test-model"]={provider:payload,note:payload,url:"javascript:alert(1)",input:0.2,output:1.2};');
-  b.get('#modelSelect').value = 'test-model';
-  b.run('applySelectedModelPricing();');
+test('custom model input is rendered as text through the BYOK module interface', async () => {
+  const b = fixture(), byok = createByok(b);
+  b.get('#modelSelect').value = '__custom__';
+  b.get('#modelInput').value = attack;
+  byok.applySelectedModelPricing();
   await safeHtml(b.get('#modelPricingHint').innerHTML);
-  b.context.testUrl = 'https://example.invalid/?q=" onmouseover="x';
-  b.run('MODEL_PRICING["test-model"].url=testUrl; applySelectedModelPricing();');
-  await safeHtml(b.get('#modelPricingHint').innerHTML);
+  assert.equal(b.get('#modelPricingHint').textContent.includes(attack), false);
 });
 
 test('trend SVGs encode dates and accept only finite numbers and allowlisted series classes', async () => {
@@ -119,14 +149,14 @@ test('malicious backup data remains inert after import and a fresh app reload', 
   b.window.tableTopicsCloud.replaceData = async () => true;
   await b.run('importBackupFile(backupFile)');
   assert.equal(JSON.parse(b.storage.get('tableTopicsPractice.v1')).history[0].answer, attack);
-  const reloaded = fixture(false, b.storage);
+  const reloaded = fixture(b.storage);
   reloaded.run('renderHistory();state.libraryStatus="all";renderReviewLibrary();');
   await safeHtml(reloaded.get('#historyList').innerHTML);
   await safeHtml(reloaded.get('#reviewLibrary').innerHTML);
 });
 
-test('normal history markup, card identifiers, note text and HTTP pricing links retain their display', async () => {
-  const b = fixture();
+test('normal history markup, card identifiers, note text and pricing links retain their display', async () => {
+  const b = fixture(), byok = createByok(b);
   b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{id:\"practice_1\",topic:\"Gardens\",question:\"Why?\",date:\"2026-11\
 -10\",score:85}];});renderHistory();");
   assert.equal(b.get('#historyList').innerHTML, '<article class="history-item" data-history-index="0" tabindex="0" role="button"><div class="history-score">85</div><div><h4>Gardens</h4><p>Why?</p></div><time>2026-11-10</time></article>');
@@ -140,10 +170,9 @@ test('normal history markup, card identifiers, note text and HTTP pricing links 
   const titles = [];
   (function walk(node) { for (const attr of node.attrs || []) if (attr.name === 'title') titles.push(attr.value); for (const child of node.childNodes || []) walk(child); })(root);
   assert.ok(titles.includes('Speaker\'s "opening"'));
-  b.run('MODEL_PRICING["normal-model"]={provider:"Example",url:"https://example.invalid/pricing?q=1&x=2",input:0.2,output:1.2};');
-  b.get('#modelSelect').value = 'normal-model'; b.run('applySelectedModelPricing();');
+  b.get('#modelSelect').value = 'gpt-5.4-mini'; byok.applySelectedModelPricing();
   await safeHtml(b.get('#modelPricingHint').innerHTML);
-  assert.ok(b.get('#modelPricingHint').innerHTML.includes('href="https://example.invalid/pricing?q=1&amp;x=2"'));
+  assert.ok(b.get('#modelPricingHint').innerHTML.includes('href="https://developers.openai.com/'));
 });
 
 test('system usage continues to create literal text nodes and renders only finite amounts', () => {
