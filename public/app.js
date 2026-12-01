@@ -863,7 +863,7 @@ function bindSpeechControls(container){
   stop.onclick=stopBrowserSpeech;
 }
 
-function bindReviewToggles(container,result){container.querySelectorAll('[data-review-index]').forEach(input=>{input.onchange=()=>toggleReviewCard(result,Number(input.dataset.reviewIndex),input);});container.querySelectorAll('[data-grammar-review-index]').forEach(input=>{input.onchange=()=>toggleGrammarReviewCard(result,Number(input.dataset.grammarReviewIndex),input);});}
+function bindReviewToggles(container,result){container.querySelectorAll('[data-review-index]').forEach(input=>{input.onchange=()=>toggleReviewCard(result,Number(input.dataset.reviewIndex),input);});}
 function toggleReviewCard(result, index, input) {
   const saved = practiceRepository.getReadOnlySnapshot();
   const historyId = result._historyId || state.currentHistoryId;
@@ -925,65 +925,6 @@ function toggleReviewCard(result, index, input) {
   updateReviewBadge();
   renderReviewPage();
 }
-function toggleGrammarReviewCard(result, index, input) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const historyId = result._historyId || state.currentHistoryId;
-  if (!historyId) {
-    input.checked = false;
-    return toast(ui('請先完成並保存這次分析', 'Please finish and save this analysis first'));
-  }
-  const id = `${historyId}:grammar:${index}`;
-  const existing = saved.reviewCards.find(card => card.id === id);
-  const pair = result.grammarCorrections[index];
-  const history = saved.history.find(item => item.id === historyId);
-  if (input.checked && existing?.status === 'trashed') {
-    restoreReviewCards([id]);
-    return;
-  }
-  if (input.checked && !existing && pair) {
-    const outcome = practiceRepository.legacy.withDraft(saved => {
-      const now = new Date().toISOString();
-      saved.reviewCards.push({
-        id,
-        sourceHistoryId: historyId,
-        grammarIndex: index,
-        language: 'en-US',
-        topic: history?.topic || state.topic,
-        question: history?.question || '',
-        label: pair.isCorrect ? 'Grammar example' : pair.rule || 'Grammar correction',
-        before: pair.original,
-        after: pair.corrected,
-        grammarExplanation: pair.explanation,
-        grammarRule: pair.rule,
-        tags: [],
-        createdAt: now,
-        updatedAt: now,
-        dueAt: now,
-        intervalDays: 0,
-        easeFactor: 2.3,
-        repetitions: 0,
-        lapses: 0,
-        lastRating: null,
-        lastReviewedAt: null,
-        status: 'active'
-      });
-      return true;
-    });
-    if (!outcome) return;
-    toast('Added to today’s grammar review');
-  }
-  if (!input.checked && existing) {
-    if (existing.repetitions > 0 && !confirm('This card has review history. Move it to trash?')) {
-      input.checked = true;
-      return;
-    }
-    trashReviewCards([id]);
-    return;
-  }
-  updateReviewBadge();
-  renderReviewPage();
-}
-
 function openHistoryDetail(index) {
   const saved = practiceRepository.getReadOnlySnapshot();
   const x = saved.history[index];
@@ -1480,11 +1421,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', interruptApiRecording);
 
 function stopMediaStream(){state.mediaStream?.getTracks().forEach(track=>track.stop());state.mediaStream=null;}
-async function transcribeAudioBlob(blob,project){
-  if (!ENABLE_BYOK || project.provider === 'system') return transcribeWithSystem(blob, project);
-  state.isTranscribing=true;updateRecorderControls();$('#recordStatus').textContent=ui('正在透過 API 轉錄並補上標點⋯','Transcribing and adding punctuation with the API…');
-  try{const type=blob.type||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';const form=new FormData();form.append('file',blob,`recording.${ext}`);form.append('model',project.transcriptionModel);form.append('prompt','Add natural punctuation and paragraph breaks. Preserve every spoken language exactly as spoken. Never translate. Chinese speech must remain Chinese, English speech must remain English, and mixed-language speech must remain mixed.');const response=await fetch(project.transcriptionEndpoint,{method:'POST',headers:{Authorization:`Bearer ${project.apiKey}`},body:form});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data?.error?.message||data?.message||`API ${response.status}`);const text=String(data.text||data.transcript||data.output_text||'').trim();if(!text)throw new Error(ui('API 沒有回傳逐字稿','The API returned no transcript'));const previous=$('#transcript').value.trim();$('#transcript').value=previous?`${previous}\n${text}`:text;updateCharCount();$('#recordStatus').textContent=ui('API 轉錄完成，可繼續錄製','API transcription complete. You can continue recording.');}catch(e){toast(`${ui('API 轉錄失敗','API transcription failed')}: ${e.message}`);$('#recordStatus').textContent=ui('轉錄失敗，可保留目前文字或重新錄製','Transcription failed. Keep the current text or record again.');}finally{state.isTranscribing=false;state.audioChunks=[];updateRecorderControls();}
-}
 async function polishTranscriptWithAgent(rawText,project){
   if(project.smartCorrection===false)return rawText;
   try{const instruction=`This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript. Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments. Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese. If the speaker switches languages within a sentence, keep that mixed-language structure. Do not add ideas, remove meaning, summarize, or change the speaker's style.\n\nRAW TRANSCRIPT:\n${rawText}`;const polished=(await callAgent(instruction,project,'polish')).trim();if(!polished)return rawText;const rawCjk=(rawText.match(/[\u3400-\u9fff]/g)||[]).length,polishedCjk=(polished.match(/[\u3400-\u9fff]/g)||[]).length,rawLatin=(rawText.match(/[A-Za-z]/g)||[]).length,polishedLatin=(polished.match(/[A-Za-z]/g)||[]).length;if((rawCjk>3&&polishedCjk<rawCjk*.8)||(rawLatin>8&&polishedLatin<rawLatin*.8)){toast(ui('偵測到 Agent 可能改變原語言，已保留 Audio API 原始逐字稿','The Agent may have changed the spoken language, so the original Audio API transcript was kept.'));return rawText;}return polished;}catch(e){if(e.systemHandled)return rawText;toast(`${ui('Agent 智慧校正失敗，保留原始轉錄','Agent cleanup failed; keeping the raw transcript')}: ${e.message}`);return rawText;}
