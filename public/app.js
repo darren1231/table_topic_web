@@ -22,6 +22,7 @@ let systemCreditExhausted = false;
 let systemUiReady = false;
 let systemBalanceRevision = 0;
 let feedbackController = null;
+let navigationController = null, translateController = null;
 const VERSION_HISTORY = [
   {version:'2.0.0',date:'2026-11-10',changes:['登入 Google 即可使用網站提供的 AI 出題、回饋與語音轉文字，不需要自備 API key；每人有 1 美元的累計額度，用完會自動改用內建教練。','手機錄音時螢幕會保持開啟；錄音被中斷時會保留已錄的內容，按「繼續錄製」即可接著錄。','新增阿拉伯語；Google 登入時可以選擇帳號；加強網頁內容的安全處理。','新增管理員後台，可查看各使用者的 AI 用量與費用。']},
   {version:'1.3.0',date:'2026-08-17',changes:['瀏覽器朗讀改為句子、子句與語言片段佇列，加入逗號、句尾和段落的自然停頓。','支援中英混合逐段選用相符語音，並正確辨識繁中、英文與日文。','加入輕微語速韻律、文字正規化與可安全停止的播放佇列。']},
@@ -48,6 +49,7 @@ function applyUiLanguage() {
   updateCharCount();
   if (systemUiReady) refreshSystemAiUi();
   feedbackController?.render();
+  translateController?.refresh();
 }
 function initFeedback() {
   const config = window.SUPABASE_CONFIG || {};
@@ -155,7 +157,7 @@ const backupImporter = BackupImport.create({ document, storage: localStorage, re
   onCommit: data => { aiSettings = data.aiSettings; state.language = data.language; },
   refresh: () => {
     changePracticeLanguage(state.language, { persistLanguage: false });
-    updateReviewBadge(); renderProjectSettings(); navigateTo(state.currentView);
+    updateReviewBadge(); renderProjectSettings(); goToView(state.currentView);
   },
   toast, schedule: (callback, delay) => setTimeout(callback, delay), t, ui });
 function importBackupFile(file) { return backupImporter.importFile(file); }
@@ -278,6 +280,7 @@ function refreshSystemAiUi() {
   const identity = window.tableTopicsCloud?.getUserId?.() || null;
   const changedIdentity = identity !== systemIdentity;
   if (changedIdentity) {
+    translateController?.invalidate();
     systemIdentity = identity;
     systemBalance = null;
     systemCreditExhausted = false;
@@ -460,15 +463,39 @@ function renderSystemBalance() {
     : t('systemAi.balanceUnknown');
 }
 
-function recordSystemUsage(project, data, kind, startedAt) {
+function recordSystemUsage(project, data, kind, startedAt, expectedOwner) {
   const tokens = normalizeApiUsage(data.usage);
   practiceRepository.appendUsage({ id: makeId('usage'), createdAt: new Date().toISOString(), projectId: project.id,
     projectName: t('systemAi.name'), provider: 'system', model: t('systemAi.serverModel'), kind, status: 'success', error: '',
     ...tokens, audioSeconds: Number(data.usage.audioSeconds) || 0, inputRate: 0, outputRate: 0,
     estimatedCost: data.cost, priced: true, durationMs: Date.now() - startedAt });
-  systemBalance = data.balance || null;
-  systemBalanceRevision++;
+  if (expectedOwner === undefined || expectedOwner === window.tableTopicsCloud?.getUserId?.()) {
+    systemBalance = data.balance || null;
+    systemBalanceRevision++;
+  }
   renderApiUsageDashboard();
+}
+
+function initTranslate() {
+  translateController = TranslateUI.createTranslateController({
+    document,
+    translate: (request, owner) => {
+      const client = SystemAI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
+        const cloud = window.tableTopicsCloud;
+        const token = await cloud?.getAccessToken?.();
+        return owner === cloud?.getUserId?.() ? token : null;
+      } });
+      return client.translate(request);
+    },
+    addReviewCard: card => practiceRepository.addReviewCard(card),
+    restoreReviewCard: id => practiceRepository.restoreReviewCard(id),
+    appendUsage: entry => recordSystemUsage(managedProject('system'), entry, 'translation', entry.startedAt, entry.owner),
+    t, getLocale: () => state.language,
+    getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
+    onSignIn: () => $('#accountButton').click(), onCreditExhausted: () => openTokenPanel(),
+    storage: localStorage, makeId, authEvents: window,
+  });
+  translateController.initialize();
 }
 
 async function callSystemApi(operation, input, project, kind) {
@@ -1556,7 +1583,23 @@ function hasPendingAuthCallback(){
   const query=new URLSearchParams(location.search);
   return hash.has('access_token')||hash.has('refresh_token')||hash.has('error')||query.has('code');
 }
-function navigateTo(view){if(!['home','practice','calendar','review','trends','guide'].includes(view))view='home';state.currentView=view;document.querySelectorAll('.app-view').forEach(v=>{v.classList.toggle('hidden',v.id!==`${view}View`);v.classList.toggle('active-view',v.id===`${view}View`);});document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===view));if(view==='calendar')renderCalendar();if(view==='review')renderReviewPage();if(view==='trends')renderScoreTrends();if(view==='guide')renderGuide();if(!hasPendingAuthCallback())location.hash=view==='home'?'':view;window.scrollTo({top:0,behavior:'auto'});}
+function navigateTo(view) {
+  state.currentView = view;
+  document.querySelectorAll('.app-view').forEach(element => {
+    element.classList.toggle('hidden', element.id !== `${view}View`);
+    element.classList.toggle('active-view', element.id === `${view}View`);
+  });
+  document.querySelectorAll('[data-nav]').forEach(button => button.classList.toggle('active', button.dataset.nav === view));
+  if (view === 'calendar') renderCalendar();
+  if (view === 'review') renderReviewPage();
+  if (view === 'trends') renderScoreTrends();
+  if (view === 'guide') renderGuide();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function goToView(view) {
+  return navigationController ? navigationController.navigate(view) : navigateTo(view);
+}
 
 
 function renderGuide(){
@@ -1598,14 +1641,14 @@ function changePracticeLanguage(language,{announce=false,persistLanguage=true}={
 }
 
 function startPracticeFlow(mode,options={}){
-  if(mode==='review'){navigateTo('review');return;}
+  if(mode==='review'){goToView('review');return;}
   const practiceMode=mode==='manuscript'?'manuscript':'question',language=options.language||state.language,languageChanged=language!==state.language;
   changePracticeLanguage(language);setPracticeMode(practiceMode);
   if(options.resetDraft&&languageChanged){
     state.modeDrafts.question={topic:'',questions:[],index:0,text:''};state.topic='';state.questions=[];state.index=0;
     $('#topicInput').value='';$('#transcript').value='';$('#practicePanel').classList.add('hidden');updateCharCount();
   }
-  navigateTo('practice');
+  goToView('practice');
 }
 
 function filteredHistory(language = state.calendarLanguage) {
@@ -1841,7 +1884,7 @@ function bindLibraryActions(pageCards) {
   $('#reviewLibrary').querySelectorAll('[data-open-source-script]').forEach(button => button.onclick = () => {
     state.scriptStatus = 'active';
     $('#scriptStatusFilter').value = 'active';
-    navigateTo('script');
+    goToView('script');
     openScript(button.dataset.openSourceScript);
   });
   $('#reviewLibrary').querySelectorAll('[data-library-toggle-status]').forEach(button => button.onclick = () => {
@@ -2452,6 +2495,7 @@ function initScriptMode(){renderScriptProjects();$('#newScriptButton').onclick=n
 function init() {
   recoveryNotice.initialize();
   initSystemAi();
+  initTranslate();
   ensureDataSchema();
   if(!CONFIG.languages[state.language])state.language='zh-TW';
   $('#languageSelect').value=state.language;
@@ -2464,10 +2508,21 @@ function init() {
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
   $('#providerSelect').addEventListener('change',e=>{const d=providerDefaults(e.target.value);if(d.transcriptionModel)$('#transcriptionModelInput').value=d.transcriptionModel;if(d.transcriptionEndpoint)$('#transcriptionEndpointInput').value=d.transcriptionEndpoint;});
   updateReviewBadge();renderCalendar();initReviewLibrary();renderReviewPage();
-  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=e=>{e.preventDefault();navigateTo(b.dataset.nav);});
+  navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
+    allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
+    hasPendingAuthCallback, onLeave: view => {
+      if (view === 'translate') translateController?.invalidate();
+    } });
+  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=e=>{e.preventDefault();navigationController.navigate(b.dataset.nav);});
   document.querySelectorAll('[data-practice-flow]').forEach(card=>card.onclick=()=>startPracticeFlow(card.dataset.practiceFlow));
-  $('#scoreTrendsButton').onclick=()=>{closeSettingsMenu();navigateTo('trends');};$('#trendPeriod').onchange=e=>{state.trendPeriod=e.target.value;renderScoreTrends();};$('#trendLanguageFilter').querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{state.trendLanguage=b.dataset.language;$('#trendLanguageFilter').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));renderScoreTrends();});
-  $('#streakButton').onclick=()=>navigateTo('calendar');$('#reviewNavButton').onclick=()=>navigateTo('review');
+  $('#scoreTrendsButton').onclick = () => { closeSettingsMenu(); goToView('trends'); };
+  $('#trendPeriod').onchange = event => { state.trendPeriod = event.target.value; renderScoreTrends(); };
+  $('#trendLanguageFilter').querySelectorAll('[data-language]').forEach(button => button.onclick = () => {
+    state.trendLanguage = button.dataset.language;
+    $('#trendLanguageFilter').querySelectorAll('button').forEach(item => item.classList.toggle('active', item === button));
+    renderScoreTrends();
+  });
+  $('#streakButton').onclick=()=>goToView('calendar');$('#reviewNavButton').onclick=()=>goToView('review');
   $('#questionModeButton').onclick=()=>setPracticeMode('question');$('#manuscriptModeButton').onclick=()=>setPracticeMode('manuscript');
   $('#prevMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()-1,1);renderCalendar();};
   $('#nextMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()+1,1);renderCalendar();};
@@ -2487,7 +2542,7 @@ function init() {
     if (confirm('確定要清除所有練習紀錄嗎？')) { practiceRepository.clearHistory(); renderHistory(); updateStats(); }
   };
   renderGuide();
-  const initialView=['practice','calendar','review','trends','guide'].includes(location.hash.slice(1))?location.hash.slice(1):'home';navigateTo(initialView);
+  navigationController.initialize();
   applyUiLanguage();
   I18n.observe();
 }

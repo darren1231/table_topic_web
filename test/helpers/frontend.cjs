@@ -41,6 +41,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
   const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
   const messages = JSON.parse(fs.readFileSync(path.join(publicDir, 'locales/en-US.json'), 'utf8')).messages;
   const window = {
+    location: null,
     scrollTo() {},
     addEventListener(name, listener) { events.set(name, [...(events.get(name) || []), listener]); },
     dispatchEvent(event) { for (const listener of events.get(event.type) || []) listener(event); },
@@ -62,6 +63,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
     WakeLock: require('../../public/wake-lock.js'),
     RecordingSession: require('../../public/recording-session.js'),
   });
+  window.location = context.location;
   if (now !== undefined) {
     const timestamp = new Date(now).getTime();
     context.Date = class extends Date {
@@ -86,6 +88,8 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
     scheduleSync() {},
   };
   b.context.SystemAI = require('../../public/system-ai.js');
+  b.context.Navigation = require('../../public/navigation.js');
+  b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };
   b.context.TokenUI = require('../../public/token-ui.js');
   b.context.FeedbackUI = require('../../public/feedback-ui.js');
   b.context.BackupImport = require('../../public/backup-import.js');

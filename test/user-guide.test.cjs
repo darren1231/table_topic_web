@@ -75,15 +75,20 @@ function guideApp() {
 
 test('guide navigation displays its view, renders content and preserves auth callback hashes', () => {
   const b = guideApp();
-  b.run("navigateTo('guide');");
-  assert.equal(b.context.location.hash, 'guide');
+  const navigationSetup = [
+    'navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,',
+    "allowedViews: ['home', 'guide'], hasPendingAuthCallback });",
+    "navigationController.initialize(); navigationController.navigate('guide');",
+  ].join(' ');
+  b.run(navigationSetup);
+  assert.equal(b.context.location.hash, '#guide');
   assert.equal(b.get('#guideView').classList.contains('hidden'), false);
   assert.equal(b.get('#homeView').classList.contains('hidden'), true);
   assert.equal(b.get('#guideSections').children.length, 13);
   assert.equal(b.get('#guideToc').children.length, 13);
   assert.equal(b.get('#guideSections').children[11].children.at(-1).children.length, 16);
   b.context.location.hash = '#access_token=fake-callback';
-  b.run("navigateTo('guide');");
+  b.run("navigationController.navigate('guide');");
   assert.equal(b.context.location.hash, '#access_token=fake-callback');
 });
 

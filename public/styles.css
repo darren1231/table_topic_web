@@ -89,3 +89,22 @@
 .translation-note p { margin: 5px 0 0; }
 .translation-library-note { grid-column: 1 / -1; }
 .library-detail-grid .translation-note { grid-column: 1 / -1; }
+.translation-panel, .translation-result-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  padding: 20px; margin: 18px 0;
+}
+.translation-panel > label { display: block; font-weight: 700; margin-bottom: 8px; }
+.translation-panel textarea { width: 100%; resize: vertical; min-height: 120px; }
+.translation-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.translation-controls label { font-weight: 700; }
+.translation-controls select { min-width: 150px; }
+.translation-controls #translateCount { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
+.translation-status { min-height: 24px; color: var(--muted); }
+.translation-actions { display: flex; gap: 10px; }
+.translation-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.translation-result-card { margin: 0; }
+.translation-result-card h2 { font-size: 18px; }
+.translation-result-text { white-space: pre-wrap; line-height: 1.7; }
+.translation-result-note { color: var(--muted); font-size: 14px; }
+.translation-save-error { color: var(--danger, #a33); }
+@media(max-width:760px) { .translation-results { grid-template-columns: 1fr; } }

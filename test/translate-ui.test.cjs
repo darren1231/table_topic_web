@@ -3,7 +3,10 @@ const { test } = require('node:test');
 const { createTranslateController } = require('../public/translate-ui.js');
 
 class Element {
-  constructor(value = '') { this.value = value; this.listeners = new Map(); this.hidden = false; this.disabled = false; }
+  constructor(value = '') {
+    this.value = value; this.listeners = new Map(); this.hidden = false; this.disabled = false;
+    this.classList = { toggle: (name, force) => { if (name === 'hidden') this.hidden = force; } };
+  }
   addEventListener(name, handler) { this.listeners.set(name, handler); }
   removeEventListener(name) { this.listeners.delete(name); }
   emit(name, event = {}) { this.listeners.get(name)?.({ target: this, ...event }); }
@@ -23,7 +26,9 @@ function setup(overrides = {}) {
     translate: async value => { calls.push(value); return { translation: result, usage: {}, cost: 0.1, balance: {} }; },
     addReviewCard: async card => { saved.push(card); return { status: 'added', card }; },
     restoreReviewCard: async id => { restored.push(id); return { status: 'restored', id }; },
-    appendUsage: value => usage.push(value), t: key => key, getLocale: () => 'zh-TW',
+    appendUsage: value => usage.push(value), t: (key, variables = {}) => key === 'translation.counter'
+      ? `${variables.count} / ${variables.limit}` : Object.entries(variables)
+        .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), key), getLocale: () => 'zh-TW',
     getOwner: () => owner, storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     authEvents, makeId: () => 'card-id', now: () => '2026-11-30T00:00:00.000Z',
     onSignIn: () => { calls.push('sign-in'); }, onCreditExhausted: () => { calls.push('credits'); }, ...overrides,
@@ -37,6 +42,17 @@ const result = { version: 1, targetLanguage: 'en-US', variants: [
   { style: 'conversational', text: 'Natural', note: 'Natural note' },
   { style: 'concise', text: 'Brief', note: 'Brief note' },
 ] };
+
+test('input is limited to 300 Unicode code points while the counter remains accurate', () => {
+  const f = setup();
+  f.controller.initialize();
+  f.elements.translateText.value = `${'a'.repeat(299)}😀b`;
+  f.elements.translateText.emit('input');
+  assert.equal(Array.from(f.elements.translateText.value).length, 300);
+  assert.equal(f.elements.translateText.value.endsWith('😀'), true);
+  assert.match(f.elements.translateCount.textContent, /300/);
+  f.controller.dispose();
+});
 
 test('controller prevents duplicate requests, validates results, and records successful usage once', async () => {
   let release;

@@ -47,10 +47,17 @@
         const saved = saveStates.get(style);
         const pending = saving.has(style);
         const restoring = saved?.kind === 'trashed';
+        const buttonLabel = pending ? 'translation.saving'
+          : ['added', 'restored'].includes(saved?.kind) ? 'translation.added' : 'translation.addReview';
         const button = restoring
-          ? `<button type="button" data-restore-id="${escapeHtml(saved.cardId)}" data-save-style="${style}">${escapeHtml(t('translation.restore'))}</button>`
-          : `<button type="button" data-add-style="${style}" ${pending || ['added', 'duplicate'].includes(saved?.kind) ? 'disabled' : ''}>${escapeHtml(t(pending ? 'translation.saving' : saved?.kind === 'added' ? 'translation.added' : 'translation.addReview'))}</button>`;
-        const status = saved?.kind === 'error' ? `<p class="translation-save-error">${escapeHtml(t('translation.error.save'))}</p>`
+          ? `<button type="button" data-restore-id="${escapeHtml(saved.cardId)}"
+              data-save-style="${style}" ${pending ? 'disabled' : ''}>
+              ${escapeHtml(t(pending ? 'translation.saving' : 'translation.restore'))}</button>`
+          : `<button type="button" data-add-style="${style}"
+              ${pending || ['added', 'duplicate', 'restored'].includes(saved?.kind) ? 'disabled' : ''}>
+              ${escapeHtml(t(buttonLabel))}</button>`;
+        const status = saved?.kind === 'error' || saved?.error
+          ? `<p class="translation-save-error">${escapeHtml(t('translation.error.save'))}</p>`
           : saved?.kind === 'duplicate' ? `<p>${escapeHtml(t('translation.duplicate'))}</p>`
             : saved?.kind === 'restored' ? `<p>${escapeHtml(t('translation.restored'))}</p>` : '';
         return `<article class="translation-result-card" data-translation-style="${style}">
@@ -67,8 +74,8 @@
       elements.button.disabled = phase === 'loading' || !elements.input.value.trim()
         || codePoints(elements.input.value.trim()) > 300;
       elements.button.textContent = t(phase === 'loading' ? 'translation.loading' : 'translation.translate');
-      elements.signIn.hidden = !showSignIn;
-      elements.credits.hidden = !showCredits;
+      elements.signIn.classList.toggle('hidden', !showSignIn);
+      elements.credits.classList.toggle('hidden', !showCredits);
       setStatus(errorKey || (phase === 'loading' ? 'translation.loadingMessage' : ''));
       renderResults();
     }
@@ -108,7 +115,7 @@
       phase = 'loading'; result = null; errorKey = ''; showSignIn = false; showCredits = false;
       saveStates.clear(); render();
       try {
-        const response = await translate({ text, targetLanguage, explanationLocale });
+        const response = await translate({ text, targetLanguage, explanationLocale }, requestOwner);
         try {
           await appendUsage({ kind: 'translation', owner: requestOwner, startedAt, ...response });
         } catch {}
@@ -168,7 +175,7 @@
         if (requestRevision !== revision || result?.owner !== getOwner()) return;
         saveStates.set(style, { kind: outcome?.status === 'restored' ? 'restored' : 'added' });
       } catch {
-        if (requestRevision === revision) saveStates.set(style, { kind: 'error', cardId: id });
+        if (requestRevision === revision) saveStates.set(style, { kind: 'trashed', cardId: id, error: true });
       } finally {
         saving.delete(style); render();
       }
@@ -185,9 +192,14 @@
       initialize() {
         if (initialized) return;
         initialized = true;
-        const remembered = storage?.getItem(targetKey);
+        let remembered;
+        try { remembered = storage?.getItem(targetKey); } catch {}
         elements.target.value = languages.includes(remembered) ? remembered : 'en-US';
-        listen(elements.input, 'input', invalidate);
+        listen(elements.input, 'input', () => {
+          const points = Array.from(elements.input.value);
+          if (points.length > 300) elements.input.value = points.slice(0, 300).join('');
+          invalidate();
+        });
         listen(elements.target, 'change', () => {
           try { storage?.setItem(targetKey, elements.target.value); } catch {}
           invalidate();
