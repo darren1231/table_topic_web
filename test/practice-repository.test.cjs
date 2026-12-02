@@ -75,6 +75,7 @@ test('trashed duplicate is returned without adding or silently restoring it', ()
   assert.equal(result.status, 'trashed');
   assert.equal(result.card.id, 'translation');
   assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+
   assert.equal(f.syncs.length, 1);
 });
 
@@ -193,5 +194,143 @@ test('history commits reuse frozen untouched collections and preserve root on wr
   f.fail(true);
   assert.throws(() => f.repository.addHistory({ id: 'failed' }), /quota/);
   assert.equal(f.repository.getReadOnlySnapshot(), after);
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('rateCard updates schedule and appends one linked review event atomically', () => {
+  const timestamp = Date.parse('2026-11-10T04:00:00Z');
+  const f = fixture({ reviewCards: [{ id: 'rated', status: 'active', repetitions: 0, intervalDays: 0,
+    easeFactor: 2.3, dueAt: '2026-11-09T04:00:00Z' }], reviewEvents: [] });
+  const result = f.repository.rateCard('rated', 'good', { now: () => timestamp, makeId: () => 'review_1' });
+  assert.equal(result.status, 'rated');
+  assert.equal(result.card.intervalDays, 1);
+  assert.equal(result.event.cardId, 'rated');
+  assert.equal(f.repository.getSnapshot().reviewEvents.length, 1);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.rateCard('rated', 'good', { now: () => timestamp, makeId: () => 'review_2' }), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  assert.equal(f.syncs.length, 1);
+  const snapshot = f.repository.getSnapshot(); snapshot.reviewCards[0].intervalDays = 99;
+  assert.equal(f.repository.getSnapshot().reviewCards[0].intervalDays, 1);
+});
+
+
+test('trashCards preserves prior status and commits selected cards as one isolated action', () => {
+  const timestamp = Date.parse('2026-11-10T04:00:00Z');
+  const f = fixture({ reviewCards: [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' }, { id: 'c', status: 'active' }], reviewEvents: [] });
+  const result = f.repository.trashCards(['a', 'b'], () => timestamp);
+  assert.deepEqual(result.ids, ['a', 'b']);
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => [card.status, card.previousStatus]),
+    [['trashed', 'active'], ['trashed', 'archived'], ['active', undefined]]);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.trashCards(['c'], () => timestamp), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  const snapshot = f.repository.getSnapshot(); snapshot.reviewCards[0].status = 'active';
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('restoreCards restores original statuses and returns isolated changed cards', () => {
+  const timestamp = Date.parse('2026-11-10T04:00:00Z');
+  const f = fixture({ reviewCards: [{ id: 'a', status: 'trashed', previousStatus: 'archived', deletedAt: 'old' },
+    { id: 'b', status: 'trashed', previousStatus: 'unknown', deletedAt: 'old' },
+    { id: 'c', status: 'trashed', previousStatus: 'active', deletedAt: 'old' }], reviewEvents: [] });
+  const result = f.repository.restoreCards(['a', 'b'], () => timestamp);
+  assert.deepEqual(result.ids, ['a', 'b']);
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.status), ['archived', 'active', 'trashed']);
+  assert.equal(result.cards[0].deletedAt, undefined);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.restoreCards(['c'], () => timestamp), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  result.cards[0].status = 'active';
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'archived');
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('deleteCards removes selected cards and their events atomically', () => {
+  const f = fixture({ reviewCards: [{ id: 'a' }, { id: 'b' }], reviewEvents: [
+    { id: 'e1', cardId: 'a' }, { id: 'e2', cardId: 'a' }, { id: 'e3', cardId: 'b' }] });
+  const result = f.repository.deleteCards(['a']);
+  assert.deepEqual(result.ids, ['a']);
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.id), ['b']);
+  assert.deepEqual(f.repository.getSnapshot().reviewEvents.map(event => event.id), ['e3']);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.deleteCards(['b']), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  result.ids.push('outside');
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.id), ['b']);
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('updateCard changes editable fields without dropping translation metadata', () => {
+  const f = fixture({ reviewCards: [{ id: 'translation', sourceType: 'translation', translationStyle: 'formal',
+    translationNote: 'Polite', language: 'ja-JP', before: 'Before', after: 'After', status: 'active' }] });
+  const updated = f.repository.updateCard('translation', { before: 'Edited', topic: 'Travel' },
+    { now: () => Date.parse('2026-11-10T04:00:00Z') });
+  assert.equal(updated.status, 'updated');
+  assert.equal(updated.card.before, 'Edited');
+  assert.equal(updated.card.translationNote, 'Polite');
+  assert.equal(f.repository.getSnapshot().reviewCards[0].updatedAt, '2026-11-10T04:00:00.000Z');
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.updateCard('translation', { topic: 'New' }), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  updated.card.topic = 'Outside';
+  assert.equal(f.repository.getSnapshot().reviewCards[0].topic, 'Travel');
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('bulkSetStatus updates only selected cards and leaves storage and snapshot intact on failure', () => {
+  const timestamp = Date.parse('2026-11-10T04:00:00Z');
+  const f = fixture({ reviewCards: [{ id: 'a', status: 'active' }, { id: 'b', status: 'active' }], reviewEvents: [] });
+  const result = f.repository.bulkSetStatus(['a'], 'archived', () => timestamp);
+  assert.deepEqual(result.ids, ['a']);
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.status), ['archived', 'active']);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.bulkSetStatus(['b'], 'archived', () => timestamp), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  result.ids.push('outside');
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.status), ['archived', 'active']);
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('bulkSetDueDate updates selected active and archived cards as one commit', () => {
+  const timestamp = Date.parse('2026-11-10T04:00:00Z');
+  const f = fixture({ reviewCards: [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' },
+    { id: 'c', status: 'trashed', dueAt: '2026-11-09T04:00:00Z' }, { id: 'd', status: 'active' }], reviewEvents: [] });
+  const result = f.repository.bulkSetDueDate(['a', 'b', 'c'], '2026-11-15', () => timestamp);
+  assert.deepEqual(result.ids, ['a', 'b']);
+  const cards = f.repository.getSnapshot().reviewCards;
+  assert.equal(cards[0].dueAt, new Date(2026, 10, 15, 9).toISOString());
+  assert.equal(cards[1].updatedAt, '2026-11-10T04:00:00.000Z');
+  assert.equal(cards[2].dueAt, '2026-11-09T04:00:00Z');
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.bulkSetDueDate(['d'], '2026-11-16', () => timestamp), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  cards[0].dueAt = 'outside';
+  assert.notEqual(f.repository.getSnapshot().reviewCards[0].dueAt, 'outside');
+  assert.equal(f.syncs.length, 1);
+});
+
+
+test('emptyTrash removes only trashed cards and their history atomically', () => {
+  const f = fixture({ reviewCards: [{ id: 'trash', status: 'trashed' }, { id: 'other-trash', status: 'trashed' },
+    { id: 'active', status: 'active' }], reviewEvents: [
+    { id: 'e1', cardId: 'trash' }, { id: 'e2', cardId: 'other-trash' },
+    { id: 'e3', cardId: 'active' }] });
+  const result = f.repository.emptyTrash(['trash']);
+  assert.deepEqual(result.ids, ['trash']);
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.id), ['other-trash', 'active']);
+  assert.deepEqual(f.repository.getSnapshot().reviewEvents.map(event => event.id), ['e2', 'e3']);
+  const before = f.repository.getSnapshot(); f.fail(true);
+  assert.throws(() => f.repository.emptyTrash(['other-trash']), /quota/);
+  assert.deepEqual(f.repository.getSnapshot(), before);
+  result.ids.push('outside');
+  assert.deepEqual(f.repository.getSnapshot().reviewCards.map(card => card.id), ['other-trash', 'active']);
   assert.equal(f.syncs.length, 1);
 });

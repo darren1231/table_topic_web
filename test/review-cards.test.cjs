@@ -266,3 +266,15 @@ test('app filter adapters read current state and load review cards after practic
   assert.ok(html.indexOf('src="practice-stats.js"') < html.indexOf('src="review-cards.js"'));
   assert.ok(html.indexOf('src="review-cards.js"') < html.indexOf('src="app.js"'));
 });
+
+
+test('bulk action keeps selection and published cards unchanged when storage rejects the write', () => {
+  const b = reviewApp();
+  b.run("state.librarySelected = new Set(['a', 'b']);");
+  const before = b.saved();
+  b.context.localStorage.setItem = () => { throw new Error('quota'); };
+  assert.throws(() => b.run("bulkSetStatus('archived');"), /quota/);
+  assert.deepEqual(b.saved(), before);
+  assert.equal(b.run('state.librarySelected.size'), 2);
+  assert.deepEqual(b.writes, []);
+});

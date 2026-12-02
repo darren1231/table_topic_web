@@ -34,9 +34,7 @@
 ### 明列的舊寫入者（後續逐項移除 withDraft）
 
 - BYOK 用量由 `public/byok.js` 的 `recordApiUsage` 寫入；清除用量仍由 `initSettings` 協調。
-- 練習卡：toggleReviewCard、toggleGrammarReviewCard。
-- 複習／卡片庫：rateReview、bindLibraryActions、trashReviewCards、restoreReviewCards。
-- 複習／卡片庫：permanentlyDeleteCards、saveLibraryEditor、bulkSetStatus、bulkSetDueDate。
+- initSettings 清除 apiUsage 時仍使用 legacy.withDraft；此為目前唯一的 app.js 相容寫入者。
 
 其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。
 

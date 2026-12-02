@@ -774,48 +774,28 @@ function toggleReviewCard(result, index, input) {
     input.checked = false;
     return toast(ui('請先完成並保存這次分析', 'Please finish and save this analysis first'));
   }
-  const id = `${historyId}:${index}`;
-  const existing = saved.reviewCards.find(c => c.id === id);
+  const id = historyId + ':' + index;
+  const existing = saved.reviewCards.find(card => card.id === id);
   if (input.checked && existing?.status === 'trashed') {
     restoreReviewCards([id]);
     return;
   }
   if (input.checked && !existing) {
-    const outcome = practiceRepository.legacy.withDraft(saved => {
-      const pair = result.comparisons[index];
-      const history = saved.history.find(h => h.id === historyId),
-        now = new Date().toISOString();
-      saved.reviewCards.push({
-        id,
-        sourceHistoryId: historyId,
-        comparisonIndex: index,
-        language: history?.language || state.language,
-        topic: history?.topic || state.topic,
-        question: history?.question || '',
-        label: pair.label || '',
-        before: pair.before || '',
-        after: pair.after || '',
-        isGrammarCorrect: pair.isGrammarCorrect,
-        grammarIssue: pair.grammarIssue || '',
-        grammarExplanation: pair.grammarExplanation || '',
-        grammarRule: pair.grammarRule || '',
-        grammarExample: pair.grammarExample || '',
-        tags: [],
-        createdAt: now,
-        updatedAt: now,
-        dueAt: now,
-        intervalDays: 0,
-        easeFactor: 2.3,
-        repetitions: 0,
-        lapses: 0,
-        lastRating: null,
-        lastReviewedAt: null,
-        status: 'active'
-      });
-      return true;
+    const pair = result.comparisons[index];
+    const history = saved.history.find(item => item.id === historyId);
+    const now = new Date().toISOString();
+    const outcome = practiceRepository.addReviewCard({
+      id, sourceHistoryId: historyId, comparisonIndex: index,
+      language: history?.language || state.language,
+      topic: history?.topic || state.topic, question: history?.question || '',
+      label: pair.label || '', before: pair.before || '', after: pair.after || '',
+      isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
+      grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
+      grammarExample: pair.grammarExample || '', tags: [], createdAt: now,
+      updatedAt: now, dueAt: now, intervalDays: 0, easeFactor: 2.3,
+      repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null, status: 'active'
     });
-    if (!outcome) return;
-    toast(ui('已加入今日複習', 'Added to today’s review'));
+    if (outcome.status === 'added') toast(ui('已加入今日複習', 'Added to today’s review'));
   }
   if (!input.checked && existing) {
     if (existing.repetitions > 0 && !confirm(ui('這張卡已有複習紀錄，確定移到垃圾桶嗎？', 'This card has review history. Move it to trash?'))) {
@@ -828,6 +808,7 @@ function toggleReviewCard(result, index, input) {
   updateReviewBadge();
   renderReviewPage();
 }
+
 function openHistoryDetail(index) {
   const saved = practiceRepository.getReadOnlySnapshot();
   const x = saved.history[index];
@@ -1207,23 +1188,14 @@ ${t('review.easy')}\
   renderReviewLibrary();
 }
 function rateReview(card, rating) {
-  practiceRepository.legacy.withDraft(saved => {
-    const current = saved.reviewCards.find(item => item.id === card.id);
-    if (!current) return;
-    const before = ReviewCards.rateReview(current, rating, () => Date.now());
-    saved.reviewEvents.push({
-      id: makeId('review'),
-      cardId: current.id,
-      rating,
-      reviewedAt: current.lastReviewedAt,
-      previousIntervalDays: before,
-      nextDueAt: current.dueAt
-    });
-  });
+  const outcome = practiceRepository.rateCard(card.id, rating, { now: () => Date.now(),
+    makeId: () => makeId('review') });
+  if (outcome.status !== 'rated') return;
   state.reviewRevealed = false;
   updateReviewBadge();
   renderReviewPage();
 }
+
 function reviewStatusLabel(status){return ReviewCards.reviewStatusLabel(status,ui);}
 function safeDateText(value,includeTime=false){if(!value)return ui('尚無','None');const date=new Date(value);if(Number.isNaN(date.getTime()))return ui('尚無','None');return new Intl.DateTimeFormat(state.language,includeTime?{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'numeric',month:'short',day:'numeric'}).format(date);}
 function cardMastery(card){return ReviewCards.cardMastery(card);}
@@ -1320,21 +1292,23 @@ function renderLibraryCard(card) {
 function renderReviewLibrary(){const cards=filteredLibraryCards(),pages=Math.max(1,Math.ceil(cards.length/state.libraryPageSize));state.libraryPage=Math.min(state.libraryPage,pages);const start=(state.libraryPage-1)*state.libraryPageSize,pageCards=cards.slice(start,start+state.libraryPageSize),trashMode=state.libraryStatus==='trashed';$('#libraryResultCount').textContent=ui(`共 ${cards.length} 張`,` ${cards.length} cards`);$('#reviewLibrary').innerHTML=pageCards.length?pageCards.map(renderLibraryCard).join(''):`<p class="empty library-empty">${ui('找不到符合條件的複習卡。','No review cards match these filters.')}</p>`;$('#libraryPagination').innerHTML=pages>1?`<button type="button" data-library-page="${finiteNumber(Math.max(1,state.libraryPage-1))}" ${state.libraryPage===1?'disabled':''}>←</button><span>${finiteNumber(state.libraryPage)} / ${finiteNumber(pages)}</span><button type="button" data-library-page="${finiteNumber(Math.min(pages,state.libraryPage+1))}" ${state.libraryPage===pages?'disabled':''}>→</button>`:'';document.querySelectorAll('.library-live-action').forEach(element=>element.classList.toggle('hidden',trashMode));document.querySelectorAll('.library-trash-action').forEach(element=>element.classList.toggle('hidden',!trashMode));$('#emptyTrashButton').classList.toggle('hidden',!trashMode||!cards.length);bindLibraryActions(pageCards);updateLibrarySelection(pageCards);}
 function bindLibraryActions(pageCards) {
   $('#reviewLibrary').querySelectorAll('[data-library-select]').forEach(input => input.onchange = () => {
-    input.checked ? state.librarySelected.add(input.dataset.librarySelect) : state.librarySelected.delete(input.dataset.librarySelect);
+    input.checked ? state.librarySelected.add(input.dataset.librarySelect)
+      : state.librarySelected.delete(input.dataset.librarySelect);
     renderReviewLibrary();
   });
-  $('#reviewLibrary').querySelectorAll('[data-library-edit]').forEach(button => button.onclick = () => openLibraryEditor(button.dataset.libraryEdit));
-  $('#reviewLibrary').querySelectorAll('[data-library-trash]').forEach(button => button.onclick = () => trashReviewCards([button.dataset.libraryTrash]));
-  $('#reviewLibrary').querySelectorAll('[data-library-restore]').forEach(button => button.onclick = () => restoreReviewCards([button.dataset.libraryRestore]));
-  $('#reviewLibrary').querySelectorAll('[data-library-delete]').forEach(button => button.onclick = () => permanentlyDeleteCards([button.dataset.libraryDelete]));
+  $('#reviewLibrary').querySelectorAll('[data-library-edit]').forEach(button =>
+    button.onclick = () => openLibraryEditor(button.dataset.libraryEdit));
+  $('#reviewLibrary').querySelectorAll('[data-library-trash]').forEach(button =>
+    button.onclick = () => trashReviewCards([button.dataset.libraryTrash]));
+  $('#reviewLibrary').querySelectorAll('[data-library-restore]').forEach(button =>
+    button.onclick = () => restoreReviewCards([button.dataset.libraryRestore]));
+  $('#reviewLibrary').querySelectorAll('[data-library-delete]').forEach(button =>
+    button.onclick = () => permanentlyDeleteCards([button.dataset.libraryDelete]));
   $('#reviewLibrary').querySelectorAll('[data-library-toggle-status]').forEach(button => button.onclick = () => {
-    practiceRepository.legacy.withDraft(saved => {
-      const card = saved.reviewCards.find(item => item.id === button.dataset.libraryToggleStatus);
-      if (card) {
-        card.status = card.status === 'archived' ? 'active' : 'archived';
-        card.updatedAt = new Date().toISOString();
-      }
-    });
+    const id = button.dataset.libraryToggleStatus;
+    const card = practiceRepository.getReadOnlySnapshot().reviewCards.find(item => item.id === id);
+    if (!card) return;
+    practiceRepository.bulkSetStatus([id], card.status === 'archived' ? 'active' : 'archived');
     renderReviewPage();
   });
   $('#libraryPagination').querySelectorAll('[data-library-page]').forEach(button => button.onclick = () => {
@@ -1342,56 +1316,48 @@ function bindLibraryActions(pageCards) {
     renderReviewLibrary();
   });
 }
+
 function updateLibrarySelection(pageCards=filteredLibraryCards().slice((state.libraryPage-1)*state.libraryPageSize,state.libraryPage*state.libraryPageSize)){const selected=state.librarySelected.size;$('#librarySelectedCount').textContent=ui(`已選 ${selected} 張`,`${selected} selected`);$('#librarySelectPage').checked=pageCards.length>0&&pageCards.every(card=>state.librarySelected.has(card.id));$('#librarySelectPage').indeterminate=pageCards.some(card=>state.librarySelected.has(card.id))&&!$('#librarySelectPage').checked;document.querySelectorAll('#libraryBulkbar button:not(#emptyTrashButton)').forEach(button=>button.disabled=!selected);}
 function trashReviewCards(ids) {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    const cards = saved.reviewCards.filter(card => ids.includes(card.id) && card.status !== 'trashed');
-    if (!cards.length) return;
-    cards.forEach(card => {
-      card.previousStatus = card.status;
-      card.status = 'trashed';
-      card.deletedAt = new Date().toISOString();
-      card.updatedAt = card.deletedAt;
-      state.librarySelected.delete(card.id);
-    });
-    return true;
-  });
-  if (!outcome) return;
+  const outcome = practiceRepository.trashCards(ids, () => Date.now());
+  if (!outcome.ids.length) return;
+  outcome.ids.forEach(id => state.librarySelected.delete(id));
   state.reviewRevealed = false;
   updateReviewBadge();
   renderReviewPage();
   toast(ui('已移到垃圾桶', 'Moved to trash'));
 }
 function restoreReviewCards(ids) {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    saved.reviewCards.filter(card => ids.includes(card.id) && card.status === 'trashed').forEach(card => {
-      card.status = ['active', 'archived'].includes(card.previousStatus) ? card.previousStatus : 'active';
-      delete card.deletedAt;
-      delete card.previousStatus;
-      card.updatedAt = new Date().toISOString();
-      state.librarySelected.delete(card.id);
-    });
-    return true;
-  });
-  if (!outcome) return;
+  const outcome = practiceRepository.restoreCards(ids, () => Date.now());
+  if (!outcome.ids.length) return;
+  outcome.ids.forEach(id => state.librarySelected.delete(id));
   updateReviewBadge();
   renderReviewPage();
   toast(ui('複習卡已復原', 'Review cards restored'));
 }
 function permanentlyDeleteCards(ids) {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    if (!ids.length || !confirm(ui(`確定永久刪除 ${ids.length} 張卡片及相關複習紀錄嗎？此操作無法復原。`, `Permanently delete ${ids.length} cards and their review history? This cannot be undone.`))) return;
-    saved.reviewCards = saved.reviewCards.filter(card => !ids.includes(card.id));
-    saved.reviewEvents = saved.reviewEvents.filter(event => !ids.includes(event.cardId));
-    ids.forEach(id => state.librarySelected.delete(id));
-    return true;
-  });
-  if (!outcome) return;
+if (!ids.length || !confirm(ui(`確定永久刪除 ${ids.length} 張卡片及相關複習紀錄嗎？此操作無法復原。`, `Permanently delete ${ids.length} cards and their review history? This cannot be undone.`))) return;
+  const outcome = practiceRepository.deleteCards(ids);
+  if (!outcome.ids.length) return;
+  outcome.ids.forEach(id => state.librarySelected.delete(id));
   state.reviewRevealed = false;
   updateReviewBadge();
   renderReviewPage();
   toast(ui('已永久刪除', 'Permanently deleted'));
 }
+function emptyTrash() {
+  const ids = filteredLibraryCards().map(card => card.id);
+  const count = ids.length;
+if (!count || !confirm(ui(`確定永久刪除 ${ids.length} 張卡片及相關複習紀錄嗎？此操作無法復原。`, `Permanently delete ${ids.length} cards and their review history? This cannot be undone.`))) return;
+  const outcome = practiceRepository.emptyTrash(ids);
+  if (!outcome.ids.length) return;
+  outcome.ids.forEach(id => state.librarySelected.delete(id));
+  state.reviewRevealed = false;
+  updateReviewBadge();
+  renderReviewPage();
+  toast(ui('已永久刪除', 'Permanently deleted'));
+}
+
 function openLibraryEditor(id) {
   const saved = practiceRepository.getReadOnlySnapshot();
   const card = saved.reviewCards.find(item => item.id === id);
@@ -1414,64 +1380,49 @@ function openLibraryEditor(id) {
   $('#libraryEditDialog').showModal();
 }
 function saveLibraryEditor() {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    const card = saved.reviewCards.find(item => item.id === $('#libraryEditId').value);
-    if (!card) return;
-    const before = $('#libraryEditBefore').value.trim(),
-      after = $('#libraryEditAfter').value.trim(),
-      due = new Date($('#libraryEditDueAt').value);
-    if (!before || !after || Number.isNaN(due.getTime())) return toast(ui('請完成原句、改善句與複習日期', 'Complete the original sentence, improved sentence, and review date'));
-    card.label = $('#libraryEditLabel').value.trim();
-    card.language = $('#libraryEditLanguage').value;
-    card.topic = $('#libraryEditTopic').value.trim();
-    card.tags = [...new Set($('#libraryEditTags').value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))];
-    card.before = before;
-    card.after = after;
-    card.grammarIssue = $('#libraryEditGrammarIssue').value.trim();
-    card.grammarExplanation = $('#libraryEditGrammarExplanation').value.trim();
-    card.grammarRule = $('#libraryEditGrammarRule').value.trim();
-    card.grammarExample = $('#libraryEditGrammarExample').value.trim();
-    card.status = $('#libraryEditStatus').value;
-    card.dueAt = due.toISOString();
-    card.updatedAt = new Date().toISOString();
-    return {
-      card
-    };
-  });
-  if (!outcome) return;
-  const {
-    card
-  } = outcome;
+  const before = $('#libraryEditBefore').value.trim();
+  const after = $('#libraryEditAfter').value.trim();
+  const due = new Date($('#libraryEditDueAt').value);
+  if (!before || !after || Number.isNaN(due.getTime())) {
+    return toast(ui('請完成原句、改善句與複習日期', 'Complete the original sentence, improved sentence, and review date'));
+  }
+  const id = $('#libraryEditId').value;
+  const outcome = practiceRepository.updateCard(id, {
+    label: $('#libraryEditLabel').value.trim(),
+    language: $('#libraryEditLanguage').value,
+    topic: $('#libraryEditTopic').value.trim(),
+    tags: [...new Set($('#libraryEditTags').value.split(/[\u002c\uFF0C]/)
+      .map(tag => tag.trim()).filter(Boolean))],
+    before, after, grammarIssue: $('#libraryEditGrammarIssue').value.trim(),
+    grammarExplanation: $('#libraryEditGrammarExplanation').value.trim(),
+    grammarRule: $('#libraryEditGrammarRule').value.trim(),
+    grammarExample: $('#libraryEditGrammarExample').value.trim(),
+    status: $('#libraryEditStatus').value, dueAt: due.toISOString()
+  }, { now: () => Date.now() });
+  if (outcome.status !== 'updated') return;
   $('#libraryEditDialog').close();
   updateReviewBadge();
   renderReviewPage();
   toast(ui('複習卡已更新', 'Review card updated'));
 }
 function bulkSetStatus(status) {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    const ids = [...state.librarySelected];
-    ReviewCards.bulkSetStatus(saved.reviewCards, ids, status, () => Date.now());
-    state.librarySelected.clear();
-    return true;
-  });
-  if (!outcome) return;
+  const ids = [...state.librarySelected];
+  practiceRepository.bulkSetStatus(ids, status, () => Date.now());
+  state.librarySelected.clear();
   updateReviewBadge();
   renderReviewPage();
 }
 function bulkSetDueDate() {
-  const outcome = practiceRepository.legacy.withDraft(saved => {
-    const value = $('#bulkDueDateInput').value;
-    if (!value) return toast(ui('請先選擇日期', 'Choose a date first'));
-    ReviewCards.bulkSetDueDate(saved.reviewCards, state.librarySelected, value, () => Date.now());
-    state.librarySelected.clear();
-    return true;
-  });
-  if (!outcome) return;
+  const value = $('#bulkDueDateInput').value;
+  if (!value) return toast(ui('請先選擇日期', 'Choose a date first'));
+  practiceRepository.bulkSetDueDate([...state.librarySelected], value, () => Date.now());
+  state.librarySelected.clear();
   updateReviewBadge();
   renderReviewPage();
   toast(ui('下次複習日期已更新', 'Next review date updated'));
 }
-function initReviewLibrary(){const refresh=()=>{state.libraryPage=1;state.librarySelected.clear();renderReviewLibrary();};$('#librarySearchInput').oninput=e=>{state.librarySearch=e.target.value;refresh();};$('#libraryStatusFilter').onchange=e=>{state.libraryStatus=e.target.value;refresh();};$('#libraryDateType').onchange=e=>{state.libraryDateType=e.target.value;refresh();};$('#libraryDateFrom').onchange=e=>{state.libraryDateFrom=e.target.value;refresh();};$('#libraryDateTo').onchange=e=>{state.libraryDateTo=e.target.value;refresh();};$('#librarySortSelect').onchange=e=>{state.librarySort=e.target.value;refresh();};$('#libraryResetButton').onclick=()=>{$('#librarySearchInput').value='';$('#libraryStatusFilter').value='active';$('#libraryDateType').value='createdAt';$('#libraryDateFrom').value='';$('#libraryDateTo').value='';$('#librarySortSelect').value='dueAsc';Object.assign(state,{librarySearch:'',libraryStatus:'active',libraryDateType:'createdAt',libraryDateFrom:'',libraryDateTo:'',librarySort:'dueAsc'});refresh();};$('#librarySelectPage').onchange=e=>{const cards=filteredLibraryCards().slice((state.libraryPage-1)*state.libraryPageSize,state.libraryPage*state.libraryPageSize);cards.forEach(card=>e.target.checked?state.librarySelected.add(card.id):state.librarySelected.delete(card.id));renderReviewLibrary();};$('#bulkActivateButton').onclick=()=>bulkSetStatus('active');$('#bulkArchiveButton').onclick=()=>bulkSetStatus('archived');$('#bulkTrashButton').onclick=()=>trashReviewCards([...state.librarySelected]);$('#bulkDueButton').onclick=bulkSetDueDate;$('#bulkRestoreButton').onclick=()=>restoreReviewCards([...state.librarySelected]);$('#bulkDeleteButton').onclick=()=>permanentlyDeleteCards([...state.librarySelected]);$('#emptyTrashButton').onclick=()=>permanentlyDeleteCards(filteredLibraryCards().map(card=>card.id));$('#libraryEditSaveButton').onclick=saveLibraryEditor;}
+
+function initReviewLibrary(){const refresh=()=>{state.libraryPage=1;state.librarySelected.clear();renderReviewLibrary();};$('#librarySearchInput').oninput=e=>{state.librarySearch=e.target.value;refresh();};$('#libraryStatusFilter').onchange=e=>{state.libraryStatus=e.target.value;refresh();};$('#libraryDateType').onchange=e=>{state.libraryDateType=e.target.value;refresh();};$('#libraryDateFrom').onchange=e=>{state.libraryDateFrom=e.target.value;refresh();};$('#libraryDateTo').onchange=e=>{state.libraryDateTo=e.target.value;refresh();};$('#librarySortSelect').onchange=e=>{state.librarySort=e.target.value;refresh();};$('#libraryResetButton').onclick=()=>{$('#librarySearchInput').value='';$('#libraryStatusFilter').value='active';$('#libraryDateType').value='createdAt';$('#libraryDateFrom').value='';$('#libraryDateTo').value='';$('#librarySortSelect').value='dueAsc';Object.assign(state,{librarySearch:'',libraryStatus:'active',libraryDateType:'createdAt',libraryDateFrom:'',libraryDateTo:'',librarySort:'dueAsc'});refresh();};$('#librarySelectPage').onchange=e=>{const cards=filteredLibraryCards().slice((state.libraryPage-1)*state.libraryPageSize,state.libraryPage*state.libraryPageSize);cards.forEach(card=>e.target.checked?state.librarySelected.add(card.id):state.librarySelected.delete(card.id));renderReviewLibrary();};$('#bulkActivateButton').onclick=()=>bulkSetStatus('active');$('#bulkArchiveButton').onclick=()=>bulkSetStatus('archived');$('#bulkTrashButton').onclick=()=>trashReviewCards([...state.librarySelected]);$('#bulkDueButton').onclick=bulkSetDueDate;$('#bulkRestoreButton').onclick=()=>restoreReviewCards([...state.librarySelected]);$('#bulkDeleteButton').onclick=()=>permanentlyDeleteCards([...state.librarySelected]);$('#emptyTrashButton').onclick=emptyTrash;$('#libraryEditSaveButton').onclick=saveLibraryEditor;}
 
 function init() {
   recoveryNotice.initialize();
