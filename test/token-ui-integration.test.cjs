@@ -69,16 +69,16 @@ test('token panel renders server status and today then tomorrow reward after ref
 
 test('analysis displays a check-in notice only for a validated new server award', async () => {
   let award = true;
-  const b = app({ fetch: async () => Response.json({ text: 'Feedback',
+  const b = app({ fetch: async () => Response.json({ text: '{"overall":75,"rewritten":"Improved"}',
     usage: { inputTokens: 1, outputTokens: 1 }, cost: 0.01,
     balance: { spent: 0.01, credit: 1, balance: 0.99, exhausted: false },
     checkIn: { checkedIn: award, reward: award ? 100 : 0, streak: 6, balance: 1240 } }) });
-  await b.run("callSystemApi('respond', {instructions:'Coach', input:'Answer', kind:'analysis'}, getActiveProject(), 'analysis')");
+  await b.run("aiProvider.analyze('A sufficiently detailed practice answer.')");
   assert.match(b.get('#tokenCheckInNotice').textContent, /100/);
   assert.equal(b.get('#tokenCheckInNotice').classList.contains('hidden'), false);
   assert.equal(b.get('#tokenCheckInNotice').htmlWrites, 0);
   award = false;
-  await b.run("callSystemApi('respond', {instructions:'Coach', input:'Answer', kind:'analysis'}, getActiveProject(), 'analysis')");
+  await b.run("aiProvider.analyze('A sufficiently detailed practice answer.')");
   assert.equal(b.get('#tokenCheckInNotice').classList.contains('hidden'), true);
 });
 

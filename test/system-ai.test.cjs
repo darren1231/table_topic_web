@@ -82,6 +82,25 @@ test('system client gets a fresh token for every request and sends no provider k
   }
 });
 
+test('owner-bound client refuses stale requests and responses without UI side effects', async () => {
+  let owner = 'member-one', release;
+  const calls = [];
+  const client = api().createOwnerClient({ owner: 'member-one', getOwner: () => owner,
+    getAccessToken: async () => 'owner-token', fetch: async (url, init) => {
+      calls.push({ url, init });
+      return new Promise(resolve => { release = () => resolve(Response.json({ text: 'Coach',
+        usage: { inputTokens: 1, outputTokens: 1 }, cost: 0.01, balance: null })); });
+    } });
+  const pending = client.respond({ instructions: 'Fixed coach', input: 'Answer', kind: 'analysis' });
+  await new Promise(resolve => setImmediate(resolve));
+  owner = 'member-two'; release();
+  await assert.rejects(pending, { code: 'unauthorized' });
+  assert.equal(calls.length, 1);
+  const stale = api().createOwnerClient({ owner: 'member-one', getOwner: () => 'member-two',
+    getAccessToken: async () => 'other-token', fetch: () => { throw new Error('must not fetch'); } });
+  await assert.rejects(stale.respond({}), { code: 'unauthorized' });
+});
+
 test('system client uploads multipart with transcription kind and blocks oversize before token or fetch', async () => {
   const calls = [];
   let tokens = 0;

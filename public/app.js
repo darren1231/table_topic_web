@@ -369,6 +369,11 @@ function refreshSystemAiUi() {
   if (changedIdentity && signedIn) { void refreshSystemBalance(); void tokenController.refresh(); }
 }
 
+function systemAiClient(owner) {
+  return SystemAI.createOwnerClient({ fetch: (...args) => fetch(...args), owner,
+    getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
+    getAccessToken: () => window.tableTopicsCloud?.getAccessToken?.() });
+}
 function tokenClient(owner) {
   return TokenUI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
     const token = await window.tableTopicsCloud?.getAccessToken?.();
@@ -385,12 +390,8 @@ async function refreshSystemBalance() {
   const owner = window.tableTopicsCloud?.getUserId?.();
   if (!owner) return;
   const revision = ++systemBalanceRevision;
-  const client = SystemAI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
-    const token = await window.tableTopicsCloud?.getAccessToken?.();
-    return owner === window.tableTopicsCloud?.getUserId?.() ? token : null;
-  } });
   try {
-    const balance = await client.balance();
+    const balance = await systemAiClient(owner).balance();
     if (owner !== window.tableTopicsCloud?.getUserId?.() || revision !== systemBalanceRevision) return;
     systemBalance = balance;
     systemCreditExhausted = balance.exhausted;
@@ -471,14 +472,7 @@ function recordSystemUsage(project, data, kind, startedAt, expectedOwner) {
 function initTranslate() {
   translateController = TranslateUI.createTranslateController({
     document,
-    translate: (request, owner) => {
-      const client = SystemAI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
-        const cloud = window.tableTopicsCloud;
-        const token = await cloud?.getAccessToken?.();
-        return owner === cloud?.getUserId?.() ? token : null;
-      } });
-      return client.translate(request);
-    },
+    translate: (request, owner) => callSystemApi('translate', request, owner),
     addReviewCard: card => practiceRepository.addReviewCard(card),
     restoreReviewCard: id => practiceRepository.restoreReviewCard(id),
     appendUsage: entry => recordSystemUsage(managedProject('system'), entry, 'translation', entry.startedAt, entry.owner),
@@ -490,39 +484,43 @@ function initTranslate() {
   translateController.initialize();
 }
 
-async function callSystemApi(operation, input, project, kind) {
+function callSystemApi(operation, input, owner = window.tableTopicsCloud?.getUserId?.() || null) {
+  const client = systemAiClient(owner);
+  if (!['respond', 'translate', 'transcribe', 'balance'].includes(operation)) {
+    throw new TypeError('Unsupported system AI operation');
+  }
+  return client[operation](input);
+}
+
+async function callSystemText(instruction, project, kind) {
+  const owner = window.tableTopicsCloud?.getUserId?.() || null;
   const startedAt = Date.now();
-  const owner = window.tableTopicsCloud?.getUserId?.();
-  const client = SystemAI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
-    const token = await window.tableTopicsCloud?.getAccessToken?.();
-    return owner === window.tableTopicsCloud?.getUserId?.() ? token : null;
-  } });
   try {
-    const data = await client[operation](input);
-    if (owner !== window.tableTopicsCloud?.getUserId?.()) throw Object.assign(new Error(), SystemAI.interpretResponse(401));
-    recordSystemUsage(project, data, kind, startedAt);
-    if (operation === 'respond' && kind === 'analysis') {
+    const data = await callSystemApi('respond', { instructions:
+      `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`,
+    input: instruction, kind }, owner);
+    recordSystemUsage(project, data, kind, startedAt, owner);
+    if (kind === 'analysis') {
       tokenController.setCheckIn(data.checkIn);
       void tokenController.refresh();
     }
     return data.text;
   } catch (error) {
-    if (error.fallbackToBuiltin) {
-      systemBalanceRevision++;
-      systemCreditExhausted = true;
-      refreshSystemAiUi();
-    }
-    const messageKey = error.messageKey || 'systemAi.networkError';
-    error.message = t(messageKey);
-    error.systemHandled = true;
-    toast(error.message);
-    if (error.code === 'unauthorized') $('#systemAiSigninButton').classList.remove('hidden');
+    handleSystemApiError(error);
     throw error;
   }
 }
 
-async function callSystemText(instruction, project, kind) {
-  return callSystemApi('respond', { instructions: `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`, input: instruction, kind }, project, kind);
+function handleSystemApiError(error) {
+  if (error.fallbackToBuiltin) {
+    systemBalanceRevision++;
+    systemCreditExhausted = true;
+    refreshSystemAiUi();
+  }
+  error.message = t(error.messageKey || 'systemAi.networkError');
+  error.systemHandled = true;
+  toast(error.message);
+  if (error.code === 'unauthorized') $('#systemAiSigninButton').classList.remove('hidden');
 }
 
 async function transcribeWithSystem(blob, project) {
@@ -533,15 +531,20 @@ async function transcribeWithSystem(blob, project) {
   }
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
+  const owner = window.tableTopicsCloud?.getUserId?.() || null;
+  const startedAt = Date.now();
   try {
-    let text = await callSystemApi('transcribe', {
+    const data = await callSystemApi('transcribe', {
       file: blob, prompt: t('systemAi.transcriptionPrompt')
-    }, project, 'transcription');
+    }, owner);
+    recordSystemUsage(project, data, 'transcription', startedAt, owner);
+    let text = data.text;
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
     setTranscriptionApiStatus(t('systemAi.transcriptionDone'), 'success');
     return text;
   } catch (error) {
+    handleSystemApiError(error);
     $('#recordStatus').textContent = t(error.messageKey || 'systemAi.serviceError');
     setTranscriptionApiStatus(t(error.messageKey || 'systemAi.serviceError'), 'error');
     return '';
