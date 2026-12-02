@@ -73,6 +73,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
       questionTemplates: () => [topic => `Question about ${topic}`],
       translate(key, variables = {}) { return Object.entries(variables).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), messages[key] || key); } },
     SpeechUtils: require('../../public/speech-utils.js'), CoachResultUtils: require('../../public/coach-result-utils.js'),
+    SpeechController: require('../../public/speech-controller.js'),
     WakeLock: require('../../public/wake-lock.js'),
     RecordingSession: require('../../public/recording-session.js'),
     RecordingController: require('../../public/recording-controller.js'),

@@ -34,10 +34,18 @@ let aiSettings = dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.valid
   fallback: () => ({ activeId: 'builtin', projects: [
     { id: 'builtin', name: '內建教練', provider: 'builtin', model: '', endpoint: '', apiKey: '', prompt: DEFAULT_PROMPT }
   ] }) });
-let speechSettings = dataRecovery.read(SPEECH_SETTINGS_KEY, { validate: PracticeData.validateSpeechSettings,
-  fallback: () => ({ voiceURI: '', rate: 0.9 }) });
 const recoveryNotice = StorageRecovery.createNotice({ document, recovery: dataRecovery, t,
   download: text => downloadBackupBlob(new Blob([text], { type: 'application/json' }), 'table-topics-recovery.json') });
+const speechController = SpeechController.createSpeechController({
+  speechSynthesis: window.speechSynthesis, SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
+  SpeechUtils, document,
+  readSettings: () => dataRecovery.read(SPEECH_SETTINGS_KEY, {
+    validate: PracticeData.validateSpeechSettings, fallback: () => ({ voiceURI: '', rate: 0.9 })
+  }),
+  writeSettings: settings => dataRecovery.write(SPEECH_SETTINGS_KEY, settings),
+  t, ui, toast, setTimeout: (...args) => globalThis.setTimeout(...args),
+  clearTimeout: (...args) => globalThis.clearTimeout(...args)
+});
 
 function applyUiLanguage() {
   I18n.setLocale(state.language);
@@ -103,8 +111,7 @@ let state = {
     manuscript: { title: '', text: '' }
   },
   topic: '', questions: [], index: 0,
-  speechUtterance: null, speechControls: null, speechChunks: [],
-  speechQueue: SpeechUtils.createQueueState(), currentHistoryId: null,
+  currentHistoryId: null,
   currentView: 'practice',
   calendarMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   calendarLanguage: 'all', trendLanguage: 'all', trendPeriod: '10',
@@ -701,55 +708,9 @@ ${finiteNumber(r.improvedOverall)}\
 \
 `;
   bindReviewToggles($('#coachReport'), r);
-  bindSpeechControls($('#coachReport'));
+  speechController.bind($('#coachReport'), { text: r.rewritten || '',
+    language: CONFIG.languages[state.language] ? state.language : 'en-US' });
   applyUiLanguage();
-}
-
-function resetSpeechControls(){
-  if(!state.speechControls)return;
-  const play=state.speechControls.querySelector('[data-speech-play]'),stop=state.speechControls.querySelector('[data-speech-stop]');
-  if(play)play.textContent=`▶ ${ui('聆聽文章','Listen')}`;
-  if(stop)stop.disabled=true;
-  state.speechControls=null;state.speechUtterance=null;
-}
-function stopBrowserSpeech(){
-  const queue=state.speechQueue;if(queue?.timeoutId)clearTimeout(queue.timeoutId);
-  state.speechQueue=SpeechUtils.resetQueueState(queue);state.speechChunks=[];
-  if('speechSynthesis' in window)window.speechSynthesis.cancel();resetSpeechControls();
-}
-function populateSpeechVoices(container,language){
-  const select=container.querySelector('[data-speech-voice]');if(!select)return;
-  const voices=window.speechSynthesis.getVoices().filter(voice=>SpeechUtils.voiceSupportsLanguage(voice,language)).sort((a,b)=>Number(String(b.lang).toLowerCase()===language.toLowerCase())-Number(String(a.lang).toLowerCase()===language.toLowerCase()));
-  select.replaceChildren();const defaultOption=document.createElement('option');defaultOption.textContent=ui('裝置預設語音','Device default');select.append(defaultOption);
-  voices.forEach(voice=>{const option=document.createElement('option');option.value=voice.voiceURI;option.textContent=`${voice.name} · ${voice.lang}${voice.localService?'':' · online'}`;select.append(option);});
-  if(voices.some(voice=>voice.voiceURI===speechSettings.voiceURI))select.value=speechSettings.voiceURI;
-}
-function playNextSpeechChunk(){
-  const queue=state.speechQueue;if(queue.stopped||queue.paused)return;
-  const chunk=state.speechChunks[queue.index];if(!chunk){resetSpeechControls();state.speechChunks=[];state.speechQueue=SpeechUtils.resetQueueState(queue);return;}
-  const utterance=new SpeechSynthesisUtterance(chunk.text),voice=SpeechUtils.selectVoice(window.speechSynthesis.getVoices(),chunk.language,speechSettings.voiceURI);utterance.lang=chunk.language;utterance.rate=chunk.rate;if(voice)utterance.voice=voice;
-  const queueId=queue.id;let finished=false;state.speechUtterance=utterance;
-  const advance=()=>{if(finished||state.speechQueue.id!==queueId||state.speechQueue.stopped)return;finished=true;state.speechQueue.index+=1;state.speechUtterance=null;if(state.speechQueue.paused)return;state.speechQueue.timeoutId=setTimeout(()=>{if(state.speechQueue.id===queueId){state.speechQueue.timeoutId=null;playNextSpeechChunk();}},chunk.pauseMs);};
-  utterance.onend=advance;utterance.onerror=event=>{if(event.error!=='canceled'&&event.error!=='interrupted')advance();};window.speechSynthesis.speak(utterance);
-}
-function bindSpeechControls(container){
-  const controls=container.querySelector('.speech-actions'),play=controls?.querySelector('[data-speech-play]'),stop=controls?.querySelector('[data-speech-stop]'),voiceSelect=container.querySelector('[data-speech-voice]'),rateSelect=container.querySelector('[data-speech-rate]');
-  if(!controls||!play||!stop)return;
-  if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window)){play.disabled=true;play.textContent=ui('瀏覽器不支援播放','Playback unavailable');return;}
-  const articleText=container.querySelector('.rewritten-speech')?.textContent.trim()||'',articleLanguage=CONFIG.languages[state.language]?state.language:'en-US';
-  populateSpeechVoices(container,articleLanguage);window.speechSynthesis.addEventListener('voiceschanged',()=>populateSpeechVoices(container,articleLanguage),{once:true});
-  rateSelect.value=String(speechSettings.rate);voiceSelect.onchange=()=>{speechSettings.voiceURI=voiceSelect.value;localStorage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(speechSettings));stopBrowserSpeech();};rateSelect.onchange=()=>{speechSettings.rate=Number(rateSelect.value);localStorage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(speechSettings));stopBrowserSpeech();};
-  play.onclick=()=>{
-    if(state.speechControls===controls&&!state.speechQueue.stopped){
-      if(state.speechQueue.paused){state.speechQueue.paused=false;if(window.speechSynthesis.paused)window.speechSynthesis.resume();else playNextSpeechChunk();play.textContent=`Ⅱ ${ui('暫停','Pause')}`;}
-      else{state.speechQueue.paused=true;if(state.speechQueue.timeoutId){clearTimeout(state.speechQueue.timeoutId);state.speechQueue.timeoutId=null;}window.speechSynthesis.pause();play.textContent=`▶ ${ui('繼續','Resume')}`;}
-      return;
-    }
-    const text=container.querySelector('.rewritten-speech')?.textContent.trim();if(!text)return toast(ui('目前沒有可播放的文章','There is no article to play'));
-    stopBrowserSpeech();speechSettings.voiceURI=voiceSelect.value;state.speechChunks=SpeechUtils.buildSpeechChunks(text,{language:articleLanguage,rate:Number(rateSelect.value)||.9});state.speechQueue=SpeechUtils.createQueueState(state.speechQueue.id+1);
-    state.speechControls=controls;play.textContent=`Ⅱ ${ui('暫停','Pause')}`;stop.disabled=false;playNextSpeechChunk();
-  };
-  stop.onclick=stopBrowserSpeech;
 }
 
 function bindReviewToggles(container,result){container.querySelectorAll('[data-review-index]').forEach(input=>{input.onchange=()=>toggleReviewCard(result,Number(input.dataset.reviewIndex),input);});}

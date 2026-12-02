@@ -79,6 +79,7 @@
 | `public/token-ui.js` | 代幣 API client 與面板控制器，封裝 owner 狀態、呈現與動作流程。 |
 | `public/system-ai-ui.js` | 管理系統 AI 的帳號身分、額度狀態、餘額刷新與畫面呈現。 |
 | `public/coach-system.js` | 組裝教練提示詞並協調內建教練、系統 AI 與 BYOK，含逐字稿語言漂移保護。 |
+| `public/speech-controller.js` | 封裝朗讀語音選擇、分段佇列、播放控制及 speech 設定持久化。 |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
 | `public/review-ui.js` | 管理複習頁與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
