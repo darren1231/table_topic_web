@@ -9,23 +9,25 @@
   }
   function dueCards(reviewCards,reviewLanguage,getNow){const now=getNow();return reviewCards.filter(c=>c.status==='active'&&new Date(c.dueAt).getTime()<=now&&(reviewLanguage==='all'||c.language===reviewLanguage)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt));}
   function cardMastery(card){return Math.max(0,Math.min(100,Math.round(Math.min(1,(card.repetitions||0)/6)*70+Math.min(1,(card.intervalDays||0)/30)*30)));}
-  function filteredLibraryCards(reviewCards, state) {
-    const query = state.librarySearch.trim().toLowerCase();
+  function filteredLibraryCards(reviewCards, filters) {
+    const { reviewLanguage, libraryStatus, librarySearch, libraryDateFrom,
+      libraryDateTo, libraryDateType, librarySort } = filters;
+    const query = librarySearch.trim().toLowerCase();
     const cards = reviewCards.filter(card => {
-      if (state.reviewLanguage !== 'all' && card.language !== state.reviewLanguage) return false;
-      if (state.libraryStatus !== 'all' && card.status !== state.libraryStatus) return false;
+      if (reviewLanguage !== 'all' && card.language !== reviewLanguage) return false;
+      if (libraryStatus !== 'all' && card.status !== libraryStatus) return false;
       if (query) {
         const fields = [card.label, card.topic, card.question, card.before, card.after,
           card.translationNote, card.grammarIssue, card.grammarExplanation, card.grammarRule,
           card.grammarExample, ...(card.tags || [])];
         if (!fields.join(' ').toLowerCase().includes(query)) return false;
       }
-      if (state.libraryDateFrom || state.libraryDateTo) {
-        const value = card[state.libraryDateType];
+      if (libraryDateFrom || libraryDateTo) {
+        const value = card[libraryDateType];
         if (!value) return false;
         const key = localDateKey(value);
-        if (state.libraryDateFrom && key < state.libraryDateFrom) return false;
-        if (state.libraryDateTo && key > state.libraryDateTo) return false;
+        if (libraryDateFrom && key < libraryDateFrom) return false;
+        if (libraryDateTo && key > libraryDateTo) return false;
       }
       return true;
     });
@@ -40,7 +42,7 @@
       reviewedDesc: (a, b) => time(b.lastReviewedAt) - time(a.lastReviewedAt),
       masteryDesc: (a, b) => cardMastery(b) - cardMastery(a),
     };
-    cards.sort(comparators[state.librarySort] || ((a, b) => time(a.dueAt) - time(b.dueAt)));
+    cards.sort(comparators[librarySort] || ((a, b) => time(a.dueAt) - time(b.dueAt)));
     return cards;
   }
   function reviewStatusLabel(status,ui){return status==='archived'?ui('已封存','Archived'):status==='trashed'?ui('垃圾桶','Trash'):ui('啟用中','Active');}

@@ -58,8 +58,9 @@ state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
     $('#transcript').value='I agree because gardens help people. Finally, they bring us together.'; analyzeAnswer();\
 `);
   b.run(`\
-toggleReviewCard(saved.history[0].metrics,0,{checked:true}); rateReview(practiceRepository.getReadOnlySnapshot().reviewCards[0],'g\
-ood');
+toggleReviewCard(saved.history[0].metrics,0,{checked:true});
+    practiceRepository.rateCard(practiceRepository.getReadOnlySnapshot().reviewCards[0].id, 'good', {
+      now: () => Date.parse('2026-11-10T04:00:00Z'), makeId: () => 'review_backup' });
     practiceRepository.legacy.withDraft(saved=>{saved.scripts=[{id:'legacy',paragraphs:[{id:'p',text:'Old manuscript',
       versions:[],analyses:[{id:'a',overview:'Legacy result'}]}],fullReviews:[]}];});\
 `);

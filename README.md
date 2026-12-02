@@ -78,6 +78,7 @@
 | `public/recording-controller.js` | Owns recording lifecycle, browser recognition, and segmented transcription. |
 | `public/token-ui.js` | 代幣 API client 與面板控制器，封裝 owner 狀態、呈現與動作流程。 |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
+| `public/review-ui.js` | 管理複習頁與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
 | `public/byok.js` | 封裝自備金鑰供應商請求、用量記錄、專案設定、計價與 API 轉錄。 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |

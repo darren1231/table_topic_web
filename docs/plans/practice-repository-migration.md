@@ -6,7 +6,7 @@
 - getSnapshot() 維持 JSON 隔離副本的契約，副本可修改，不影響內部。
 - getReadOnlySnapshot() 是另外命名的普通唯讀物件入口；同一版本回傳相同的 deep-frozen root，沒有深層 Proxy。
 - 畫面及備份在函式入口取得唯讀快照，再直接存取普通欄位／陣列；跨 helper 取得同一已發布版本不會重新複製資料。
-- addHistory、clearHistory、addReviewCard、appendUsage 是新程式使用的領域動作。
+- addHistory、clearHistory、addReviewCard、appendUsage 及複習卡具名動作都經 repository 提交。
 - 本機寫入成功後才發布，然後傳一份凍結的唯讀資料給同步排程；cloud 在真的排程時保留自己的佇列副本。
 - 已發布 JSON 字串僅作為同步更新的不可變序列化快取；用於 getSnapshot 副本與略過無變更提交，不是第二份可變資料。
 - 不新增 subscribe、框架、建置工具或全域資料容器。
@@ -33,7 +33,6 @@
 
 ### 明列的舊寫入者（後續逐項移除 withDraft）
 
-- BYOK 用量由 `public/byok.js` 的 `recordApiUsage` 寫入；清除用量仍由 `initSettings` 協調。
 - initSettings 清除 apiUsage 時仍使用 legacy.withDraft；此為目前唯一的 app.js 相容寫入者。
 
 其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。

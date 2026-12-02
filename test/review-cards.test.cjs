@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const { app, publicDir } = require('./helpers/frontend.cjs');
 const { practiceDom } = require('./helpers/practice-dom.cjs');
 const api = () => require('../public/review-cards.js');
+const display = require('../public/practice-display.js');
 const now = Date.parse('2026-11-10T04:00:00.000Z');
 const clock = () => now;
 const filters = overrides => ({ reviewLanguage: 'all', libraryStatus: 'active', librarySearch: '',
@@ -45,6 +46,15 @@ test('shared card draft builder preserves common fields and caller metadata', ()
   assert.deepEqual(draft, { id: 'card-1', sourceType: 'script', language: 'ja-JP', topic: 'Travel',
     question: 'How to ask?', label: 'Natural', before: '原文', after: '訳文',
     sourceHistoryId: 'history-1', grammarIssue: 'Agreement' });
+});
+
+test('shared display date formatter returns localized fallback for missing or invalid dates', () => {
+  const ui = (zh, en) => en;
+  assert.equal(display.formatDate('', 'en-US', ui), 'None');
+  assert.equal(display.formatDate('invalid', 'en-US', ui, true), 'None');
+  assert.equal(display.formatDate('2026-11-10T04:00:00Z', 'en-US', ui, true),
+    new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric',
+      hour: '2-digit', minute: '2-digit' }).format(new Date('2026-11-10T04:00:00Z')));
 });
 
 test('review status labels call the supplied UI translator only for the selected label', () => {
@@ -185,17 +195,38 @@ function reviewApp(data = cards) {
   const dom = practiceDom();
   const b = app({ signedIn: false, now, createElement: dom.createElement });
   const query = b.context.document.querySelector;
-  b.context.document.querySelector = selector => dom.ids.get(selector) || query(selector);
+  const generatedRoots = new Map(['#reviewSession', '#reviewLibrary', '#libraryPagination']
+    .map(selector => [selector, dom.createElement('div')]));
+  b.context.document.querySelector = selector => dom.ids.get(selector)
+    || generatedRoots.get(selector) || query(selector);
   b.mutate(`saved.reviewCards = ${JSON.stringify(data)}; saved.reviewEvents = [];`);
+  b.run('reviewController.initialize(); reviewController.render();');
   const writes = [];
   b.window.tableTopicsCloud.scheduleSync = data => writes.push(JSON.parse(JSON.stringify(data)));
-  return { ...b, writes, saved: () => JSON.parse(b.run('JSON.stringify(saved)')) };
+  return { ...b, writes, get: selector => generatedRoots.get(selector)
+    || dom.ids.get(selector) || b.get(selector),
+  saved: () => JSON.parse(b.run('JSON.stringify(saved)')) };
+}
+
+function fire(element, name) {
+  for (const listener of element.listeners.get(name) || []) listener({ target: element });
+}
+
+function selectCards(b, ids) {
+  ids.forEach(id => {
+    const checkbox = b.get('#reviewLibrary').querySelectorAll('[data-library-select]')
+      .find(node => node.dataset.librarySelect === id);
+    checkbox.checked = true;
+    fire(checkbox, 'change');
+  });
 }
 
 test('app rating adapter retains event creation, persistence, badge updates and reveal reset', () => {
   const b = reviewApp([{ id: 'rated', status: 'active', language: 'en-US', intervalDays: 0, repetitions: 0,
     easeFactor: 2.3, dueAt: '2026-11-09T04:00:00Z', before: 'Original', after: 'Improved' }]);
-  b.run("state.reviewRevealed = true; rateReview(saved.reviewCards[0], 'good');");
+  b.get('#revealAnswerButton').click();
+  b.get('#reviewSession').querySelectorAll('[data-rating]')
+    .find(button => button.dataset.rating === 'good').click();
   const saved = b.saved();
   assert.equal(saved.reviewEvents.length, 1);
   const { id, ...event } = saved.reviewEvents[0];
@@ -204,26 +235,29 @@ test('app rating adapter retains event creation, persistence, badge updates and 
     previousIntervalDays: 0, nextDueAt: '2026-11-11T04:00:00.000Z' });
   assert.equal(b.writes.length, 1);
   assert.deepEqual(JSON.parse(b.storage.get('tableTopicsPractice.v1')), saved);
-  assert.equal(b.run('state.reviewRevealed'), false);
+  assert.match(b.get('#reviewSession').innerHTML, /review-empty/);
   assert.equal(String(b.get('#dueReviewCount').textContent), '0');
 });
 
 test('app bulk adapters retain selection clearing, persistence and empty-date validation', () => {
   const b = reviewApp();
-  b.run("state.librarySelected = new Set(['a','b']); bulkSetStatus('archived');");
+  selectCards(b, ['a', 'b']);
+  b.get('#bulkArchiveButton').click();
   assert.deepEqual(b.saved().reviewCards.slice(0, 2).map(card => card.status), ['archived', 'archived']);
-  assert.equal(b.run('state.librarySelected.size'), 0);
+  assert.equal(b.get('#librarySelectedCount').textContent, '0 selected');
   assert.equal(b.writes.length, 1);
-  b.run("state.librarySelected = new Set(['a','c','d']);");
+  b.get('#libraryStatusFilter').value = 'all';
+  fire(b.get('#libraryStatusFilter'), 'change');
+  selectCards(b, ['a', 'c', 'd']);
   b.get('#bulkDueDateInput').value = '';
-  b.run('bulkSetDueDate();');
+  b.get('#bulkDueButton').click();
   assert.equal(b.writes.length, 1);
-  assert.equal(b.run('state.librarySelected.size'), 3);
+  assert.equal(b.get('#librarySelectedCount').textContent, '3 selected');
   assert.equal(b.get('#toast').textContent, 'Choose a date first');
   b.get('#bulkDueDateInput').value = '2026-11-15';
-  b.run('bulkSetDueDate();');
+  b.get('#bulkDueButton').click();
   assert.equal(b.writes.length, 2);
-  assert.equal(b.run('state.librarySelected.size'), 0);
+  assert.equal(b.get('#librarySelectedCount').textContent, '0 selected');
   assert.equal(b.saved().reviewCards[0].dueAt, new Date(2026, 10, 15, 9).toISOString());
   assert.equal(b.saved().reviewCards[2].dueAt, new Date(2026, 10, 15, 9).toISOString());
   assert.equal(b.saved().reviewCards[3].dueAt, '2026-11-07T04:00:00Z');
@@ -231,7 +265,10 @@ test('app bulk adapters retain selection clearing, persistence and empty-date va
 
 test('existing trash and restore flows preserve prior active or archived status without deleting cards', () => {
   const b = reviewApp();
-  b.run("state.librarySelected = new Set(['a','b','c']); trashReviewCards(['a','c']);");
+  b.get('#libraryStatusFilter').value = 'all';
+  fire(b.get('#libraryStatusFilter'), 'change');
+  selectCards(b, ['a', 'c']);
+  b.get('#bulkTrashButton').click();
   let saved = b.saved();
   assert.equal(saved.reviewCards.length, 4);
   assert.deepEqual([saved.reviewCards[0].previousStatus, saved.reviewCards[2].previousStatus], ['active', 'archived']);
@@ -239,9 +276,10 @@ test('existing trash and restore flows preserve prior active or archived status 
     assert.equal(card.status, 'trashed');
     assert.equal(card.deletedAt, '2026-11-10T04:00:00.000Z');
   }
-  assert.equal(b.run('state.librarySelected.size'), 1);
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(dueCards().map(card=>card.id))')), ['b']);
-  b.run("restoreReviewCards(['a','c']);");
+  b.get('#libraryStatusFilter').value = 'trashed';
+  fire(b.get('#libraryStatusFilter'), 'change');
+  selectCards(b, ['a', 'c']);
+  b.get('#bulkRestoreButton').click();
   saved = b.saved();
   assert.deepEqual(saved.reviewCards.map(card => card.status), ['active', 'active', 'archived', 'trashed']);
   for (const card of [saved.reviewCards[0], saved.reviewCards[2]]) {
@@ -255,35 +293,60 @@ test('existing trash and restore flows preserve prior active or archived status 
 test('existing restoration defaults to active when the saved previous status is unsupported', () => {
   const b = reviewApp([{ id: 'orphan', status: 'trashed', previousStatus: 'unsupported', deletedAt: 'old',
     language: 'en-US', dueAt: '2026-11-09T04:00:00Z', before: 'Original', after: 'Improved' }]);
-  b.run("state.librarySelected = new Set(['orphan']); restoreReviewCards(['orphan']);");
+  b.get('#libraryStatusFilter').value = 'trashed';
+  fire(b.get('#libraryStatusFilter'), 'change');
+  b.get('#reviewLibrary').querySelector('[data-library-restore]').click();
   assert.equal(b.saved().reviewCards[0].status, 'active');
-  assert.equal(b.run('state.librarySelected.size'), 0);
+  assert.equal(b.get('#librarySelectedCount').textContent, '0 selected');
   assert.equal(b.writes.length, 1);
 });
 
-test('app filter adapters read current state and load review cards after practice statistics', () => {
+test('review controller renders current data after practice statistics', () => {
   const b = reviewApp();
-  b.run("state.reviewLanguage='en-US';");
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(dueCards().map(card=>card.id))')), ['a']);
-  b.run("state.reviewLanguage='zh-TW';");
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(dueCards().map(card=>card.id))')), ['b']);
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(filteredLibraryCards().map(card=>card.id))')), ['b']);
-  assert.equal(b.run('cardMastery(saved.reviewCards[1])'), 50);
-  assert.equal(b.run('reviewStatusLabel("archived")'), 'Archived');
+  assert.match(b.get('#reviewLibrary').innerHTML, /Opening/);
+  assert.match(b.get('#reviewSession').innerHTML, /Original account/);
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
   assert.ok(html.includes('src="review-cards.js"'));
   assert.ok(html.indexOf('src="practice-stats.js"') < html.indexOf('src="review-cards.js"'));
-  assert.ok(html.indexOf('src="review-cards.js"') < html.indexOf('src="app.js"'));
+  assert.ok(html.indexOf('src="review-ui.js"') < html.indexOf('src="app.js"'));
 });
 
+test('review editor opens and saves through controller events', () => {
+  const b = reviewApp([{ id: 'translation', sourceType: 'translation', translationStyle: 'formal',
+    translationNote: 'Polite wording', language: 'ja-JP', label: 'formal', before: 'Before',
+    after: 'After', status: 'active', dueAt: '2026-11-09T04:00:00Z' }]);
+  b.get('#reviewLibrary').querySelector('[data-library-edit]').click();
+  assert.equal(b.get('#libraryEditDialog').open, true);
+  b.get('#libraryEditBefore').value = 'Edited before';
+  b.get('#libraryEditAfter').value = 'Edited after';
+  b.get('#libraryEditDueAt').value = '2026-11-15T09:00';
+  b.get('#libraryEditSaveButton').click();
+  const card = b.saved().reviewCards[0];
+  assert.equal(card.before, 'Edited before');
+  assert.equal(card.translationStyle, 'formal');
+  assert.equal(card.translationNote, 'Polite wording');
+  assert.equal(b.writes.length, 1);
+});
+
+test('review controller initialize is idempotent and dispose removes listeners', () => {
+  const b = reviewApp();
+  b.run('reviewController.dispose();');
+  b.get('#bulkArchiveButton').click();
+  assert.equal(b.writes.length, 0);
+  b.run('reviewController.initialize(); reviewController.initialize();');
+  b.run('reviewController.render();');
+  selectCards(b, ['a']);
+  b.get('#bulkArchiveButton').click();
+  assert.equal(b.writes.length, 1);
+});
 
 test('bulk action keeps selection and published cards unchanged when storage rejects the write', () => {
   const b = reviewApp();
-  b.run("state.librarySelected = new Set(['a', 'b']);");
+  selectCards(b, ['a', 'b']);
   const before = b.saved();
   b.context.localStorage.setItem = () => { throw new Error('quota'); };
-  assert.throws(() => b.run("bulkSetStatus('archived');"), /quota/);
+  assert.throws(() => b.get('#bulkArchiveButton').click(), /quota/);
   assert.deepEqual(b.saved(), before);
-  assert.equal(b.run('state.librarySelected.size'), 2);
+  assert.equal(b.get('#librarySelectedCount').textContent, '2 selected');
   assert.deepEqual(b.writes, []);
 });

@@ -64,5 +64,12 @@
     }
     return practice;
   }
-  return { normalize: practice => normalizeOwned(JSON.parse(JSON.stringify(practice))) };
+  function formatDate(value, locale, ui, includeTime = false) {
+    if (!value || Number.isNaN(new Date(value).getTime())) return ui('無', 'None');
+    const options = includeTime
+      ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+      : { year: 'numeric', month: 'short', day: 'numeric' };
+    return new Intl.DateTimeFormat(locale, options).format(new Date(value));
+  }
+  return { normalize: practice => normalizeOwned(JSON.parse(JSON.stringify(practice))), formatDate };
 });

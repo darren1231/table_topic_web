@@ -35,7 +35,14 @@ function fixture(storageEntries) {
   b.nodes.set('#revealAnswerButton', new Element());
   for (const id of ['scriptProjectList', 'scriptParagraphList', 'fullScriptReviewResult']) b.nodes.set(`#${id}`, new Element());
   b.context.payload = attack;
+  b.run('reviewController.initialize(); reviewController.render();');
   return b;
+}
+
+function setLibraryStatus(b, value) {
+  const filter = b.get('#libraryStatusFilter');
+  filter.value = value;
+  for (const listener of filter.listeners.get('change') || []) listener({ target: filter });
 }
 
 function createByok(b) {
@@ -90,10 +97,12 @@ test('review cards whitelist status classes and identifiers and normalize schedu
   b.run("practiceRepository.legacy.withDraft(saved => {saved.reviewCards=[{id:payload,status:payload,language:\"en-US\",label:payload,topic\
 :payload,question:payload,before:payload,after:payload,tags:[payload],intervalDays:payload,repetitions:\"Infinity\",lapses:payload\
 ,grammarIssue:payload,grammarExplanation:payload,grammarRule:payload,grammarExample:payload,sourceType:\"script\",sourceScriptId:p\
-ayload}];}); state.libraryStatus=\"all\"; renderReviewLibrary();");
+ayload}];});");
+  setLibraryStatus(b, 'all');
+  b.run('reviewController.render();');
   await safeHtml(b.get('#reviewLibrary').innerHTML);
   assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get('#reviewLibrary').innerHTML));
-  b.run("practiceRepository.legacy.withDraft(saved => {saved.reviewCards[0].status=\"active malicious-class\";}); renderReviewLibrary();");
+  b.run("practiceRepository.legacy.withDraft(saved => {saved.reviewCards[0].status=\"active malicious-class\";}); reviewController.render();");
   await safeHtml(b.get('#reviewLibrary').innerHTML);
 });
 
@@ -150,7 +159,7 @@ test('malicious backup data remains inert after import and a fresh app reload', 
   await b.run('importBackupFile(backupFile)');
   assert.equal(JSON.parse(b.storage.get('tableTopicsPractice.v1')).history[0].answer, attack);
   const reloaded = fixture(b.storage);
-  reloaded.run('renderHistory();state.libraryStatus="all";renderReviewLibrary();');
+  reloaded.run('renderHistory();reviewController.render();');
   await safeHtml(reloaded.get('#historyList').innerHTML);
   await safeHtml(reloaded.get('#reviewLibrary').innerHTML);
 });
@@ -160,7 +169,10 @@ test('normal history markup, card identifiers, note text and pricing links retai
   b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{id:\"practice_1\",topic:\"Gardens\",question:\"Why?\",date:\"2026-11\
 -10\",score:85}];});renderHistory();");
   assert.equal(b.get('#historyList').innerHTML, '<article class="history-item" data-history-index="0" tabindex="0" role="button"><div class="history-score">85</div><div><h4>Gardens</h4><p>Why?</p></div><time>2026-11-10</time></article>');
-  const html = b.run('renderLibraryCard({id:"practice_1:0",status:"archived",before:"I agree.",after:"I fully agree.",intervalDays:3,repetitions:2,lapses:0})');
+  b.run('practiceRepository.legacy.withDraft(saved => {saved.reviewCards=[{id:"practice_1:0",status:"archived",before:"I agree.",after:"I fully agree.",intervalDays:3,repetitions:2,lapses:0}];});');
+  setLibraryStatus(b, 'all');
+  b.run('reviewController.render();');
+  const html = b.get('#reviewLibrary').innerHTML;
   await safeHtml(html);
   assert.ok(html.includes('data-library-edit="practice_1:0"'));
   assert.ok(html.includes('library-status status-archived'));

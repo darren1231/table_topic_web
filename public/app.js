@@ -112,10 +112,6 @@ let state = {
   currentView: 'practice',
   calendarMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   calendarLanguage: 'all', trendLanguage: 'all', trendPeriod: '10',
-  reviewLanguage: 'all', reviewRevealed: false, libraryPage: 1,
-  libraryPageSize: 20, librarySearch: '', libraryStatus: 'active',
-  libraryDateType: 'createdAt', libraryDateFrom: '', libraryDateTo: '',
-  librarySort: 'dueAsc', librarySelected: new Set()
 };
 const practiceRepository = PracticeRepository.create({
   load: () => dataRecovery.read(CONFIG.storageKey, { validate: PracticeData.validateStartupPractice,
@@ -131,6 +127,23 @@ window.tableTopicsCloud?.attachRepository?.(practiceRepository);
 const practiceScriptActions = PracticeScriptActions.create({ repository: practiceRepository,
   getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
   notifyStale: () => toast(t('practice.resultDiscarded')) });
+const reviewRepository = {
+  getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
+  rateCard: (...args) => practiceRepository.rateCard(...args),
+  trashCards: (...args) => practiceRepository.trashCards(...args),
+  restoreCards: (...args) => practiceRepository.restoreCards(...args),
+  deleteCards: (...args) => practiceRepository.deleteCards(...args),
+  emptyTrash: (...args) => practiceRepository.emptyTrash(...args),
+  updateCard: (...args) => practiceRepository.updateCard(...args),
+  bulkSetStatus: (...args) => practiceRepository.bulkSetStatus(...args),
+  bulkSetDueDate: (...args) => practiceRepository.bulkSetDueDate(...args),
+};
+const reviewController = ReviewUI.createReviewController({ document,
+  repository: reviewRepository, t, ui, toast,
+  confirm: message => window.confirm?.(message) ?? false, now: () => Date.now(),
+  getLocale: () => state.language, localDateKey,
+  formatDate: PracticeDisplay.formatDate, escapeHtml, finiteNumber,
+  safeClass, safeDataId });
 
 function shuffle(items) { return BuiltinCoach.shuffle(items); }
 function localDateKey(date = new Date()) { return PracticeStats.localDateKey(date); }
@@ -185,7 +198,7 @@ const backupImporter = BackupImport.create({ document, storage: localStorage, re
   onCommit: data => { aiSettings = data.aiSettings; state.language = data.language; },
   refresh: () => {
     changePracticeLanguage(state.language, { persistLanguage: false });
-    updateReviewBadge(); renderProjectSettings(); goToView(state.currentView);
+    reviewController.refreshBadge(); renderProjectSettings(); goToView(state.currentView);
   },
   toast, schedule: (callback, delay) => setTimeout(callback, delay), t, ui });
 function importBackupFile(file) { return backupImporter.importFile(file); }
@@ -554,13 +567,16 @@ function renderSystemUsageDashboard() {
   $('#headerApiCost').textContent = `US$${finiteNumber(monthCost).toFixed(4)}`;
   const rows = usage.map(item => {
     const row = document.createElement('tr');
-    const values = [`${safeDateText(item.createdAt, true)} · ${item.projectName || ''}`, item.model || t('systemAi.serverModel'), item.audioSeconds ? t('systemAi.audioSeconds', {
-      seconds: finiteNumber(item.audioSeconds)
-    }) : t('systemAi.tokens', {
-      count: finiteNumber(item.inputTokens)
-    }), t('systemAi.tokens', {
-      count: finiteNumber(item.outputTokens)
-    }), `US$${finiteNumber(item.estimatedCost).toFixed(6)}`, t(item.status === 'success' ? 'systemAi.success' : 'systemAi.failed')];
+    const values = [
+      `${PracticeDisplay.formatDate(item.createdAt, state.language, ui, true)} · ${item.projectName || ''}`,
+      item.model || t('systemAi.serverModel'),
+      item.audioSeconds ? t('systemAi.audioSeconds', {
+        seconds: finiteNumber(item.audioSeconds)
+      }) : t('systemAi.tokens', { count: finiteNumber(item.inputTokens) }),
+      t('systemAi.tokens', { count: finiteNumber(item.outputTokens) }),
+      `US$${finiteNumber(item.estimatedCost).toFixed(6)}`,
+      t(item.status === 'success' ? 'systemAi.success' : 'systemAi.failed')
+    ];
     for (const value of values) {
       const cell = document.createElement('td');
       cell.textContent = value;
@@ -777,7 +793,7 @@ function toggleReviewCard(result, index, input) {
   const id = historyId + ':' + index;
   const existing = saved.reviewCards.find(card => card.id === id);
   if (input.checked && existing?.status === 'trashed') {
-    restoreReviewCards([id]);
+    reviewController.restoreCards([id]);
     return;
   }
   if (input.checked && !existing) {
@@ -785,7 +801,7 @@ function toggleReviewCard(result, index, input) {
     const history = saved.history.find(item => item.id === historyId);
     const now = new Date().toISOString();
     const outcome = practiceRepository.addReviewCard(ReviewCards.createCardDraft({
-      id, sourceType: 'script', language: history?.language || state.language,
+      id, language: history?.language || state.language,
       topic: history?.topic || state.topic, question: history?.question || '',
       label: pair.label || '', before: pair.before || '', after: pair.after || '',
       extra: { sourceHistoryId: historyId, comparisonIndex: index,
@@ -802,11 +818,11 @@ function toggleReviewCard(result, index, input) {
       input.checked = true;
       return;
     }
-    trashReviewCards([id]);
+    reviewController.trashCards([id]);
     return;
   }
-  updateReviewBadge();
-  renderReviewPage();
+  reviewController.refreshBadge();
+  reviewController.render();
 }
 
 function openHistoryDetail(index) {
@@ -989,7 +1005,7 @@ async function analyzeAnswer() {
   renderCoachReport(result);
   $('#rawAgentResponse').textContent=result._rawResponse||ui('目前使用內建教練，沒有外部 API 原始回覆。','The built-in coach is active, so there is no external API response.');
   $('#feedbackPanel').classList.remove('hidden'); $('#feedbackPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  renderHistory(); updateStats(); renderCalendar(); updateReviewBadge();
+  renderHistory(); updateStats(); renderCalendar(); reviewController.refreshBadge();
 }
 
 function nextQuestion() {
@@ -1014,7 +1030,7 @@ function navigateTo(view) {
   });
   document.querySelectorAll('[data-nav]').forEach(button => button.classList.toggle('active', button.dataset.nav === view));
   if (view === 'calendar') renderCalendar();
-  if (view === 'review') renderReviewPage();
+  if (view === 'review') reviewController.render();
   if (view === 'trends') renderScoreTrends();
   if (view === 'guide') renderGuide();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1063,7 +1079,8 @@ function changePracticeLanguage(language,{announce=false,persistLanguage=true}={
   I18n.setLocale(state.language);
   window.tableTopicsCloud?.refreshUi?.();
   if (recordingController.getStatus().isRecording) pauseRecording();
-  updateTodayLabel();renderSuggestions();updateStats();renderHistory();renderCalendar();renderReviewPage();renderGuide();applyUiLanguage();
+  updateTodayLabel();renderSuggestions();updateStats();renderHistory();renderCalendar();
+  reviewController.render();renderGuide();applyUiLanguage();
   if(announce)toast(ui('練習語言已切換','Practice language changed'));
 }
 
@@ -1122,308 +1139,6 @@ ${finiteNumber(x.score)}\
   });
 }
 
-function dueCards() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  return ReviewCards.dueCards(saved.reviewCards, state.reviewLanguage, () => Date.now());
-}
-function updateReviewBadge() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const count = saved.reviewCards.filter(c => c.status === 'active' && new Date(c.dueAt).getTime() <= Date.now()).length;
-  $('#dueReviewCount').textContent = count;
-  $('#homeDueReviewCount').textContent = count;
-  $('#mobileDueCount').textContent = count;
-  $('#mobileDueCount').style.display = count ? 'grid' : 'none';
-}
-function renderReviewGrammar(card){if(!card.grammarIssue&&!card.grammarExplanation&&!card.grammarRule&&!card.grammarExample)return '';return `<div class="review-grammar-note"><h4>${card.isGrammarCorrect?'✓ Grammar correct':'📘 Original grammar note'}</h4>${card.grammarIssue?`<p><b>What was wrong:</b> ${escapeHtml(card.grammarIssue)}</p>`:''}${card.grammarExplanation?`<p><b>Why:</b> ${escapeHtml(card.grammarExplanation)}</p>`:''}${card.grammarRule?`<p><b>Rule:</b> ${escapeHtml(card.grammarRule)}</p>`:''}${card.grammarExample?`<p><b>Example:</b> ${escapeHtml(card.grammarExample)}</p>`:''}</div>`;}
-function renderReviewPage() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  if (!$('#reviewSession')) return;
-  const due = dueCards();
-  const completedToday = saved.reviewEvents.filter(e => localDateKey(e.reviewedAt) === localDateKey()).length;
-  $('#reviewSummary').innerHTML = [[t('review.dueToday'), due.length], [t('review.completedToday'), completedToday], [t('review.totalCards'),
- saved.reviewCards.filter(c => c.status === 'active').length]].map(([n,
- v]) => `<article class="stat-card"><b>${typeof v === 'number' ? finiteNumber(v) : escapeHtml(v)}</b><span>${escapeHtml(n)}</span></article>`).join('');
-  const card = due[0];
-  if (!card) {
-    $('#reviewSession').innerHTML = `<div class="review-empty"><div style="font-size:42px">✓</div><h2>${t('review.doneToday')}</h2><p>${t('review.newCards')}</p></div>`;
-  } else {
-    $('#reviewSession').innerHTML = `\
-<div class="review-card-header"><span>\
-${escapeHtml(card.topic || t('review.speakingPractice'))}\
-</span><span>\
-${due.length}\
- \
-${t('review.dueUnit')}\
-</span></div><p>\
-${escapeHtml(card.question || '')}\
-</p><div class="review-prompt">\
-${escapeHtml(card.before)}\
-</div>\
-${ReviewCardPresentation.translationMetaHtml(card, translationPresentationLabels())}\
-${state.reviewRevealed ? `\
-<div class="review-answer"><small>\
-${t('review.suggested')}\
-</small><p>\
-${escapeHtml(card.after)}\
-</p></div>\
-${ReviewCardPresentation.translationNoteHtml(card, translationPresentationLabels())}\
-${renderReviewGrammar(card)}\
-<div class="rating-row"><button class="rating-button rating-again" data-rating="again">\
-${t('review.again')}\
-<small>10 min</small></button><button class="rating-button rating-hard" data-rating="hard">\
-${t('review.hard')}\
-<small>1+ day</small></button><button class="rating-button rating-good" data-rating="good">\
-${t('review.good')}\
-<small>1–3 days</small></button><button class="rating-button rating-easy" data-rating="easy">\
-${t('review.easy')}\
-<small>4+ days</small></button></div>\
-` : `<button class="primary reveal-button" id="revealAnswerButton">${t('review.reveal')}</button>`}\
-\
-`;
-    if (state.reviewRevealed) $('#reviewSession').querySelectorAll('[data-rating]').forEach(b => b.onclick = () => rateReview(card, b.dataset.rating));else $('#revealAnswerButton').onclick = () => {
-      state.reviewRevealed = true;
-      renderReviewPage();
-    };
-  }
-  renderReviewLibrary();
-}
-function rateReview(card, rating) {
-  const outcome = practiceRepository.rateCard(card.id, rating, { now: () => Date.now(),
-    makeId: () => makeId('review') });
-  if (outcome.status !== 'rated') return;
-  state.reviewRevealed = false;
-  updateReviewBadge();
-  renderReviewPage();
-}
-
-function reviewStatusLabel(status){return ReviewCards.reviewStatusLabel(status,ui);}
-function safeDateText(value,includeTime=false){if(!value)return ui('尚無','None');const date=new Date(value);if(Number.isNaN(date.getTime()))return ui('尚無','None');return new Intl.DateTimeFormat(state.language,includeTime?{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'numeric',month:'short',day:'numeric'}).format(date);}
-function cardMastery(card){return ReviewCards.cardMastery(card);}
-function reviewLanguageNames() {
-  return {
-    'zh-TW': t('translation.language.zhTW'), 'en-US': t('translation.language.enUS'),
-    'ja-JP': t('translation.language.jaJP'), ar: t('translation.language.ar'),
-  };
-}
-function translationPresentationLabels() {
-  return {
-    languageLabel: code => ReviewCardPresentation.languageLabel(code, reviewLanguageNames()),
-    styleLabel: style => t(`translation.style.${style}`), noteLabel: t('translation.note'),
-  };
-}
-function filteredLibraryCards() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  return ReviewCards.filteredLibraryCards(saved.reviewCards, state);
-}
-function cardReviewTimeline(card) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const events = saved.reviewEvents.filter(event => event.cardId === card.id).sort((a, b) => new Date(b.reviewedAt) - new Date(a.reviewedAt));
-  return events.length ? `\
-<ol class="library-timeline">\
-${events.map(event => `\
-<li><time>\
-${escapeHtml(safeDateText(event.reviewedAt, true))}\
-</time><b>\
-${escapeHtml(event.rating || '')}\
-</b><span>\
-${ui('下次', 'Next')}\
-: \
-${escapeHtml(safeDateText(event.nextDueAt))}\
-</span></li>\
-`).join('')}\
-</ol>\
-` : `<p class="empty">${ui('尚未進行複習。', 'No review history yet.')}</p>`;
-}
-function renderLibraryCard(card) {
-  const selected = state.librarySelected.has(card.id);
-  const language = ReviewCardPresentation.languageLabel(card.language, reviewLanguageNames());
-  const sourceLabel = ReviewCardPresentation.translationSourceLabel(card, t('translation.source'));
-  const cardLabel = card.sourceType === 'translation'
-    ? t(`translation.style.${card.translationStyle}`) : card.label || card.topic || ui('未命名卡片', 'Untitled card');
-  const note = card.translationNote
-    ? `<div class="translation-library-note"><h4>${escapeHtml(t('translation.note'))}</h4><p>${escapeHtml(card.translationNote)}</p></div>`
-    : '';
-  const actions = card.status === 'trashed'
-    ? `<button type="button" data-library-restore="${escapeHtml(safeDataId(card.id))}">${ui('復原', 'Restore')}</button>
-      <button type="button" class="danger-text" data-library-delete="${escapeHtml(safeDataId(card.id))}">${ui('永久刪除', 'Delete permanently')}</button>`
-    : `<button type="button" data-library-edit="${escapeHtml(safeDataId(card.id))}">${ui('編輯', 'Edit')}</button>
-      <button type="button" data-library-toggle-status="${escapeHtml(safeDataId(card.id))}">${card.status === 'archived' ? ui('重新啟用', 'Activate') : ui('封存', 'Archive')}</button>
-      <button type="button" class="danger-text" data-library-trash="${escapeHtml(safeDataId(card.id))}">${ui('移到垃圾桶', 'Move to trash')}</button>`;
-  return `<article class="library-card-rich ${selected ? 'selected' : ''}">
-    <div class="library-card-select"><input type="checkbox" data-library-select="${escapeHtml(safeDataId(card.id))}"
-      ${selected ? 'checked' : ''} aria-label="${escapeHtml(ui('選取卡片', 'Select card'))}"></div>
-    <div class="library-card-main">
-      <div class="library-card-head"><div>
-        <span class="library-status status-${safeClass(card.status, ['active', 'archived', 'trashed'], 'active')}">${reviewStatusLabel(card.status)}</span>
-        <strong>${escapeHtml(cardLabel)}</strong> ${sourceLabel}
-      </div><span class="language-count">${escapeHtml(language)}</span></div>
-      <div class="library-sentence-pair">
-        <p><small>${ui('原句', 'Before')}</small>${escapeHtml(card.before || '')}</p>
-        <p><small>${ui('改善句', 'After')}</small>${escapeHtml(card.after || '')}</p>
-      </div>
-      ${card.tags?.length ? `<div class="library-tags">${card.tags.map(tag =>
-    `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
-      <div class="library-card-meta">
-        <span>${ui('加入', 'Added')} ${escapeHtml(safeDateText(card.createdAt))}</span>
-        <span>${ui('下次複習', 'Next review')} ${escapeHtml(safeDateText(card.dueAt))}</span>
-        <span>${ui('最後複習', 'Last reviewed')} ${escapeHtml(safeDateText(card.lastReviewedAt))}</span>
-        <span>${ui('熟練度', 'Mastery')} ${finiteNumber(cardMastery(card))}%</span>
-        ${card.sourceType === 'script' ? `<span>${card.sourceDeleted
-    ? ui('講稿來源已刪除', 'Manuscript source deleted') : ui('來自講稿', 'From manuscript')}</span>` : ''}
-      </div>
-      <details class="library-card-details">
-        <summary>${ui('查看完整內容與複習紀錄', 'View details and review history')}</summary>
-        <div class="library-detail-grid">
-          <div><h4>${ui('來源題目', 'Source question')}</h4>
-            <p>${escapeHtml(card.question || ui('沒有保存題目', 'No saved question'))}</p></div>
-          ${note}
-          <div><h4>${ui('排程資料', 'Schedule')}</h4>
-            <p>${ui('間隔', 'Interval')}: ${finiteNumber(card.intervalDays || 0)}
-              ${ui('天', 'days')} · ${ui('複習次數', 'Reviews')}: ${finiteNumber(card.repetitions || 0)} ·
-              ${ui('失誤', 'Lapses')}: ${finiteNumber(card.lapses || 0)}</p></div>
-          <div class="full-detail"><h4>${ui('複習時間軸', 'Review timeline')}</h4>
-            ${cardReviewTimeline(card)}</div>
-        </div>
-      </details>
-      <div class="library-card-actions">${actions}</div>
-    </div>
-  </article>`;
-}
-function renderReviewLibrary(){const cards=filteredLibraryCards(),pages=Math.max(1,Math.ceil(cards.length/state.libraryPageSize));state.libraryPage=Math.min(state.libraryPage,pages);const start=(state.libraryPage-1)*state.libraryPageSize,pageCards=cards.slice(start,start+state.libraryPageSize),trashMode=state.libraryStatus==='trashed';$('#libraryResultCount').textContent=ui(`共 ${cards.length} 張`,` ${cards.length} cards`);$('#reviewLibrary').innerHTML=pageCards.length?pageCards.map(renderLibraryCard).join(''):`<p class="empty library-empty">${ui('找不到符合條件的複習卡。','No review cards match these filters.')}</p>`;$('#libraryPagination').innerHTML=pages>1?`<button type="button" data-library-page="${finiteNumber(Math.max(1,state.libraryPage-1))}" ${state.libraryPage===1?'disabled':''}>←</button><span>${finiteNumber(state.libraryPage)} / ${finiteNumber(pages)}</span><button type="button" data-library-page="${finiteNumber(Math.min(pages,state.libraryPage+1))}" ${state.libraryPage===pages?'disabled':''}>→</button>`:'';document.querySelectorAll('.library-live-action').forEach(element=>element.classList.toggle('hidden',trashMode));document.querySelectorAll('.library-trash-action').forEach(element=>element.classList.toggle('hidden',!trashMode));$('#emptyTrashButton').classList.toggle('hidden',!trashMode||!cards.length);bindLibraryActions(pageCards);updateLibrarySelection(pageCards);}
-function bindLibraryActions(pageCards) {
-  $('#reviewLibrary').querySelectorAll('[data-library-select]').forEach(input => input.onchange = () => {
-    input.checked ? state.librarySelected.add(input.dataset.librarySelect)
-      : state.librarySelected.delete(input.dataset.librarySelect);
-    renderReviewLibrary();
-  });
-  $('#reviewLibrary').querySelectorAll('[data-library-edit]').forEach(button =>
-    button.onclick = () => openLibraryEditor(button.dataset.libraryEdit));
-  $('#reviewLibrary').querySelectorAll('[data-library-trash]').forEach(button =>
-    button.onclick = () => trashReviewCards([button.dataset.libraryTrash]));
-  $('#reviewLibrary').querySelectorAll('[data-library-restore]').forEach(button =>
-    button.onclick = () => restoreReviewCards([button.dataset.libraryRestore]));
-  $('#reviewLibrary').querySelectorAll('[data-library-delete]').forEach(button =>
-    button.onclick = () => permanentlyDeleteCards([button.dataset.libraryDelete]));
-  $('#reviewLibrary').querySelectorAll('[data-library-toggle-status]').forEach(button => button.onclick = () => {
-    const id = button.dataset.libraryToggleStatus;
-    const card = practiceRepository.getReadOnlySnapshot().reviewCards.find(item => item.id === id);
-    if (!card) return;
-    practiceRepository.bulkSetStatus([id], card.status === 'archived' ? 'active' : 'archived');
-    renderReviewPage();
-  });
-  $('#libraryPagination').querySelectorAll('[data-library-page]').forEach(button => button.onclick = () => {
-    state.libraryPage = Number(button.dataset.libraryPage);
-    renderReviewLibrary();
-  });
-}
-
-function updateLibrarySelection(pageCards=filteredLibraryCards().slice((state.libraryPage-1)*state.libraryPageSize,state.libraryPage*state.libraryPageSize)){const selected=state.librarySelected.size;$('#librarySelectedCount').textContent=ui(`已選 ${selected} 張`,`${selected} selected`);$('#librarySelectPage').checked=pageCards.length>0&&pageCards.every(card=>state.librarySelected.has(card.id));$('#librarySelectPage').indeterminate=pageCards.some(card=>state.librarySelected.has(card.id))&&!$('#librarySelectPage').checked;document.querySelectorAll('#libraryBulkbar button:not(#emptyTrashButton)').forEach(button=>button.disabled=!selected);}
-function trashReviewCards(ids) {
-  const outcome = practiceRepository.trashCards(ids, () => Date.now());
-  if (!outcome.ids.length) return;
-  outcome.ids.forEach(id => state.librarySelected.delete(id));
-  state.reviewRevealed = false;
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('已移到垃圾桶', 'Moved to trash'));
-}
-function restoreReviewCards(ids) {
-  const outcome = practiceRepository.restoreCards(ids, () => Date.now());
-  if (!outcome.ids.length) return;
-  outcome.ids.forEach(id => state.librarySelected.delete(id));
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('複習卡已復原', 'Review cards restored'));
-}
-function permanentlyDeleteCards(ids) {
-if (!ids.length || !confirm(ui(`確定永久刪除 ${ids.length} 張卡片及相關複習紀錄嗎？此操作無法復原。`, `Permanently delete ${ids.length} cards and their review history? This cannot be undone.`))) return;
-  const outcome = practiceRepository.deleteCards(ids);
-  if (!outcome.ids.length) return;
-  outcome.ids.forEach(id => state.librarySelected.delete(id));
-  state.reviewRevealed = false;
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('已永久刪除', 'Permanently deleted'));
-}
-function emptyTrash() {
-  const ids = filteredLibraryCards().map(card => card.id);
-  const count = ids.length;
-if (!count || !confirm(ui(`確定永久刪除 ${ids.length} 張卡片及相關複習紀錄嗎？此操作無法復原。`, `Permanently delete ${ids.length} cards and their review history? This cannot be undone.`))) return;
-  const outcome = practiceRepository.emptyTrash(ids);
-  if (!outcome.ids.length) return;
-  outcome.ids.forEach(id => state.librarySelected.delete(id));
-  state.reviewRevealed = false;
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('已永久刪除', 'Permanently deleted'));
-}
-
-function openLibraryEditor(id) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const card = saved.reviewCards.find(item => item.id === id);
-  if (!card || card.status === 'trashed') return;
-  $('#libraryEditLanguage').innerHTML = ReviewCardPresentation.languageOptions(card.language, reviewLanguageNames());
-  $('#libraryEditId').value = card.id;
-  $('#libraryEditLabel').value = card.label || '';
-  $('#libraryEditLanguage').value = card.language || 'zh-TW';
-  $('#libraryEditTopic').value = card.topic || '';
-  $('#libraryEditTags').value = (card.tags || []).join(', ');
-  $('#libraryEditBefore').value = card.before || '';
-  $('#libraryEditAfter').value = card.after || '';
-  $('#libraryEditGrammarIssue').value = card.grammarIssue || '';
-  $('#libraryEditGrammarExplanation').value = card.grammarExplanation || '';
-  $('#libraryEditGrammarRule').value = card.grammarRule || '';
-  $('#libraryEditGrammarExample').value = card.grammarExample || '';
-  $('#libraryEditStatus').value = card.status === 'archived' ? 'archived' : 'active';
-  const due = new Date(card.dueAt || Date.now());
-  $('#libraryEditDueAt').value = new Date(due.getTime() - due.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  $('#libraryEditDialog').showModal();
-}
-function saveLibraryEditor() {
-  const before = $('#libraryEditBefore').value.trim();
-  const after = $('#libraryEditAfter').value.trim();
-  const due = new Date($('#libraryEditDueAt').value);
-  if (!before || !after || Number.isNaN(due.getTime())) {
-    return toast(ui('請完成原句、改善句與複習日期', 'Complete the original sentence, improved sentence, and review date'));
-  }
-  const id = $('#libraryEditId').value;
-  const outcome = practiceRepository.updateCard(id, {
-    label: $('#libraryEditLabel').value.trim(),
-    language: $('#libraryEditLanguage').value,
-    topic: $('#libraryEditTopic').value.trim(),
-    tags: [...new Set($('#libraryEditTags').value.split(/[\u002c\uFF0C]/)
-      .map(tag => tag.trim()).filter(Boolean))],
-    before, after, grammarIssue: $('#libraryEditGrammarIssue').value.trim(),
-    grammarExplanation: $('#libraryEditGrammarExplanation').value.trim(),
-    grammarRule: $('#libraryEditGrammarRule').value.trim(),
-    grammarExample: $('#libraryEditGrammarExample').value.trim(),
-    status: $('#libraryEditStatus').value, dueAt: due.toISOString()
-  }, { now: () => Date.now() });
-  if (outcome.status !== 'updated') return;
-  $('#libraryEditDialog').close();
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('複習卡已更新', 'Review card updated'));
-}
-function bulkSetStatus(status) {
-  const ids = [...state.librarySelected];
-  practiceRepository.bulkSetStatus(ids, status, () => Date.now());
-  state.librarySelected.clear();
-  updateReviewBadge();
-  renderReviewPage();
-}
-function bulkSetDueDate() {
-  const value = $('#bulkDueDateInput').value;
-  if (!value) return toast(ui('請先選擇日期', 'Choose a date first'));
-  practiceRepository.bulkSetDueDate([...state.librarySelected], value, () => Date.now());
-  state.librarySelected.clear();
-  updateReviewBadge();
-  renderReviewPage();
-  toast(ui('下次複習日期已更新', 'Next review date updated'));
-}
-
-function initReviewLibrary(){const refresh=()=>{state.libraryPage=1;state.librarySelected.clear();renderReviewLibrary();};$('#librarySearchInput').oninput=e=>{state.librarySearch=e.target.value;refresh();};$('#libraryStatusFilter').onchange=e=>{state.libraryStatus=e.target.value;refresh();};$('#libraryDateType').onchange=e=>{state.libraryDateType=e.target.value;refresh();};$('#libraryDateFrom').onchange=e=>{state.libraryDateFrom=e.target.value;refresh();};$('#libraryDateTo').onchange=e=>{state.libraryDateTo=e.target.value;refresh();};$('#librarySortSelect').onchange=e=>{state.librarySort=e.target.value;refresh();};$('#libraryResetButton').onclick=()=>{$('#librarySearchInput').value='';$('#libraryStatusFilter').value='active';$('#libraryDateType').value='createdAt';$('#libraryDateFrom').value='';$('#libraryDateTo').value='';$('#librarySortSelect').value='dueAsc';Object.assign(state,{librarySearch:'',libraryStatus:'active',libraryDateType:'createdAt',libraryDateFrom:'',libraryDateTo:'',librarySort:'dueAsc'});refresh();};$('#librarySelectPage').onchange=e=>{const cards=filteredLibraryCards().slice((state.libraryPage-1)*state.libraryPageSize,state.libraryPage*state.libraryPageSize);cards.forEach(card=>e.target.checked?state.librarySelected.add(card.id):state.librarySelected.delete(card.id));renderReviewLibrary();};$('#bulkActivateButton').onclick=()=>bulkSetStatus('active');$('#bulkArchiveButton').onclick=()=>bulkSetStatus('archived');$('#bulkTrashButton').onclick=()=>trashReviewCards([...state.librarySelected]);$('#bulkDueButton').onclick=bulkSetDueDate;$('#bulkRestoreButton').onclick=()=>restoreReviewCards([...state.librarySelected]);$('#bulkDeleteButton').onclick=()=>permanentlyDeleteCards([...state.librarySelected]);$('#emptyTrashButton').onclick=emptyTrash;$('#libraryEditSaveButton').onclick=saveLibraryEditor;}
-
 function init() {
   recoveryNotice.initialize();
   recordingController.initialize();
@@ -1439,7 +1154,7 @@ function init() {
   syncTranscriptionQuickPicker();
   $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
-  updateReviewBadge();renderCalendar();initReviewLibrary();renderReviewPage();
+  reviewController.refreshBadge();renderCalendar();reviewController.initialize();reviewController.render();
   navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
     allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
     hasPendingAuthCallback, onLeave: view => {
@@ -1459,7 +1174,6 @@ function init() {
   $('#prevMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()-1,1);renderCalendar();};
   $('#nextMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()+1,1);renderCalendar();};
   $('#calendarLanguageFilter').querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{state.calendarLanguage=b.dataset.language;$('#calendarLanguageFilter').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('#dayDetailPanel').classList.add('hidden');renderCalendar();});
-  $('#reviewLanguageFilter').querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{state.reviewLanguage=b.dataset.language;state.reviewRevealed=false;$('#reviewLanguageFilter').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));renderReviewPage();});
   $('#generateButton').onclick = generatePractice;
   $('#topicInput').onkeydown = e => { if (e.key === 'Enter') generatePractice(); };
   $('#randomTopicButton').onclick = () => { const topics = CONFIG.languages[state.language].topics; $('#topicInput').value = topics[Math.floor(Math.random() * topics.length)]; };
