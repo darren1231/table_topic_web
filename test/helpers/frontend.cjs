@@ -137,6 +137,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.context.ReviewCardPresentation = require('../../public/review-card-presentation.js');
   b.context.PracticeDisplay = require('../../public/practice-display.js');
   b.context.PracticeStatsUI = require('../../public/practice-stats-ui.js');
+  b.context.PracticeReport = require('../../public/practice-report.js');
   b.run(fs.readFileSync(path.join(publicDir, 'practice-data.js'), 'utf8'), { filename: path.join(publicDir, 'practice-data.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'coach-parsing.js'), 'utf8'), { filename: path.join(publicDir, 'coach-parsing.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'builtin-coach.js'), 'utf8'), { filename: path.join(publicDir, 'builtin-coach.js') });

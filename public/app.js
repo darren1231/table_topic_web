@@ -600,112 +600,35 @@ function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage
 function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fallback); }
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
-function renderCoachReport(r) {
+function practiceReportLabels() {
+  return {
+    english: state.language === 'en-US',
+    improvementTitle: '????', comparisonLabel: '????',
+    addToReview: ui('????', 'Add to review'), before: ui('??', 'Before'),
+    after: ui('??', 'After'), grammarCorrect: 'Grammar correct', grammarNote: 'Grammar note',
+    originalNote: '????', improvedNote: '????', summary: '????',
+    improvements: '????', comparisons: '????????', rewritten: '?????? 1?2 ???',
+    listen: ui('????', 'Listen'), stop: ui('??', 'Stop'), voice: ui('??', 'Voice'),
+    chooseVoice: ui('??????', 'Choose reading voice'),
+    defaultVoice: ui('??????', 'Device default'), speed: ui('??', 'Speed'),
+    chooseSpeed: ui('??????', 'Choose reading speed'),
+    speechNote: ui('????????????????????? Natural?Enhanced ? Premium ????????? AI ? API?',
+      'Naturalness depends on voices installed on your device. Try a voice named Natural, Enhanced, or Premium. No AI or API call is made.'),
+    scores: '????', scoreItem: '????', original: '??', improved: '???',
+    overall: '??', structure: '??', detail: '??', fluency: '??',
+    yourAnswer: '????', missingTranscript: '??????????',
+    strength: '??????', improve: '????', missingFeedback: '???????????'
+  };
+}
+function renderCoachReport(r, container = $('#coachReport')) {
   const saved = practiceRepository.getReadOnlySnapshot();
   r = normalizeCoachResult(r);
-  const improvements = r.improvements.map(x => `<article class="improvement-item"><h4>${escapeHtml(x.title || '改善重點')}</h4><p>${escapeHtml(x.detail || '')}</p></article>`).join('');
-  const comparisons = r.comparisons.map((x, i) => {
-    const cardId = `${r._historyId || 'pending'}:${i}`;
-    const added = saved.reviewCards?.some(c => c.id === cardId && c.status !== 'trashed');
-    const hasGrammar = x.grammarIssue || x.grammarExplanation || x.grammarRule || x.grammarExample;
-    return `\
-<article class="comparison-card \
-${hasGrammar ? x.isGrammarCorrect ? 'grammar-correct' : 'grammar-fix' : ''}\
-"><div class="comparison-label"><span>\
-${escapeHtml(x.label || '句子優化')}\
-\
-${hasGrammar ? ` · ${x.isGrammarCorrect ? '✓ Grammar correct' : 'Grammar note'}` : ''}\
-</span><label class="review-toggle"><input type="checkbox" data-review-index="\
-${i}\
-" \
-${added ? 'checked' : ''}\
-> <span>\
-${ui('加入複習', 'Add to review')}\
-</span></label></div><div class="sentence-before"><span class="sentence-tag">\
-${ui('原句', 'Before')}\
-</span><span>\
-${escapeHtml(x.before || '')}\
-</span></div><div class="sentence-after"><span class="sentence-tag">\
-${ui('改後', 'After')}\
-</span><span>\
-${escapeHtml(x.after || '')}\
-</span></div>\
-${hasGrammar ? `\
-<dl class="grammar-explanation integrated-grammar">\
-${x.grammarIssue ? `<div><dt>Grammar status</dt><dd>${escapeHtml(x.grammarIssue)}</dd></div>` : ''}\
-\
-${x.grammarExplanation ? `<div><dt>Why</dt><dd>${escapeHtml(x.grammarExplanation)}</dd></div>` : ''}\
-\
-${x.grammarRule ? `<div><dt>Grammar rule</dt><dd>${escapeHtml(x.grammarRule)}</dd></div>` : ''}\
-\
-${x.grammarExample ? `<div><dt>Another example</dt><dd>${escapeHtml(x.grammarExample)}</dd></div>` : ''}\
-</dl>\
-` : ''}\
-</article>\
-`;
-  }).join('');
-  const scores = r.scoreDetails.map(x => `\
-<tr><td>\
-${escapeHtml(x.name || '項目')}\
-</td><td class="score-old">\
-${finiteNumber(parseScore(x.before, r.overall))}\
-\
-${x.beforeNote ? `<span class="score-note" title="${escapeHtml(x.beforeNote)}">原稿說明</span>` : ''}\
-</td><td class="score-arrow">→</td><td class="score-new">\
-${finiteNumber(parseScore(x.after, r.improvedOverall))}\
-\
-${x.afterNote ? `<span class="score-note" title="${escapeHtml(x.afterNote)}">改後說明</span>` : ''}\
-</td></tr>\
-`).join('');
-  $('#coachReport').innerHTML = `\
-<section class="coach-section"><h3 class="coach-title"><span>👏</span> 教練總評</h3><p class="coach-summary">\
-${escapeHtml(r.summary || '')}\
-</p></section>\
-${improvements ? `<section class="coach-section"><h3 class="coach-title"><span>🛠</span> 逐點改進</h3><div class="improvement-list">${improvements}</div></section>` : ''}\
-\
-${comparisons ? `\
-<section class="coach-section"><h3 class="coach-title"><span>🔁</span> \
-${state.language === 'en-US' ? 'Sentence Improvement & Grammar' : '原句與優化句對照'}\
-</h3><div class="comparison-list">\
-${comparisons}\
-</div></section>\
-` : ''}\
-<section class="coach-section rewritten-section"><div class="rewritten-heading"><h3 class="coach-title"><span>🧩</span> 改進後的完整 1–2\
- 分鐘稿</h3><div class="speech-actions"><button type="button" data-speech-play>▶ \
-${ui('聆聽文章', 'Listen')}\
-</button><button type="button" data-speech-stop disabled>■ \
-${ui('停止', 'Stop')}\
-</button></div></div><div class="speech-options"><label>\
-${ui('語音', 'Voice')}\
-<select data-speech-voice aria-label="\
-${ui('選擇朗讀語音', 'Choose reading voice')}\
-"><option value="">\
-${ui('裝置預設語音', 'Device default')}\
-</option></select></label><label>\
-${ui('速度', 'Speed')}\
-<select data-speech-rate aria-label="\
-${ui('選擇朗讀速度', 'Choose reading speed')}\
-"><option value="0.8">0.8×</option><option value="0.9">0.9×</option><option value="1">1.0×</option><option value="1.1">1.1×</optio\
-n></select></label></div><p class="speech-note">\
-${ui('自然度取決於裝置已安裝的語音；可嘗試名稱含 Natural、Enhanced 或 Premium 的語音。全程不呼叫 AI 或 API。',
- 'Naturalness depends on voices installed on your device. Try a voice named Natural, Enhanced, or Premium. No AI or API call is made.')}\
-</p><div class="rewritten-speech">\
-${escapeHtml(r.rewritten || '')}\
-</div></section>\
-${scores ? `\
-<section class="coach-section"><h3 class="coach-title"><span>🧮</span> 分項評分</h3><div class="score-comparison"><table class="score-\
-table"><thead><tr><th>評分項目</th><th>原稿</th><th></th><th>改進後</th></tr></thead><tbody>\
-${scores}\
-</tbody></table></div><div class="overall-upgrade"><div><span>原稿</span> <b class="score-old">\
-${finiteNumber(r.overall)}\
-</b></div><span>→</span><div><span>改進稿</span> <b class="score-new">\
-${finiteNumber(r.improvedOverall)}\
-</b></div></div></section>\
-` : ''}\
-\
-`;
-  bindReviewToggles($('#coachReport'), r);
-  speechController.bind($('#coachReport'), { text: r.rewritten || '',
+  const addedIds = saved.reviewCards.filter(card => card.status !== 'trashed').map(card => card.id);
+  container.innerHTML = PracticeReport.renderCoachReportHtml(r, {
+    addedIds, labels: practiceReportLabels(), escapeHtml, finiteNumber, parseScore
+  });
+  bindReviewToggles(container, r);
+  speechController.bind(container, { text: r.rewritten || '',
     language: CONFIG.languages[state.language] ? state.language : 'en-US' });
   applyUiLanguage();
 }
@@ -755,42 +678,21 @@ function toggleReviewCard(result, index, input) {
 
 function openHistoryDetail(index) {
   const saved = practiceRepository.getReadOnlySnapshot();
-  const x = saved.history[index];
-  if (!x) return;
-  const m = {
-    ...(x.metrics || {})
-  };
-  m._historyId = x.id;
-  $('#historyDetailTitle').textContent = `${x.topic} · ${x.date}`;
-  $('#historyDetailContent').innerHTML = `\
-<p class="report-question">\
-${escapeHtml(x.question)}\
-</p><div class="report-scores">\
-${[['整體', x.score], ['結構', m.structure], ['具體', m.detail], ['流暢', m.fluency]].map(([n, v]) => `<div class="report-score"><b>${v == null ? '--' : finiteNumber(v,
- '--')}</b><span>${n}</span></div>`).join('')}\
-</div><h3>你的回答</h3><div class="report-answer">\
-${escapeHtml(x.answer || '舊紀錄沒有保存逐字稿')}\
-</div><div id="historyCoachReport" class="coach-report"></div>\
-`;
-  if (m.summary || m.rewritten) {
-    const old = $('#coachReport');
-    const target = $('#historyCoachReport');
-    const originalId = old.id;
-    old.id = 'coachReportCurrent';
-    target.id = 'coachReport';
-    renderCoachReport(m);
-    target.id = 'historyCoachReport';
-    old.id = originalId;
-    bindReviewToggles(target, m);
-  } else $('#historyCoachReport').innerHTML = `\
-<div class="report-feedback"><article><h4>✓ 做得好的地方</h4><p>\
-${escapeHtml(m.strength || '舊紀錄沒有保存這項回饋')}\
-</p></article><article><h4>↗ 改善方式</h4><p>\
-${escapeHtml(m.improve || '舊紀錄沒有保存這項回饋')}\
-</p></article></div>\
-`;
-  if (m._rawResponse) $('#historyCoachReport').insertAdjacentHTML('beforeend',
- `<details class="raw-agent-response"><summary>查看 Agent 的完整原始回覆</summary><pre>${escapeHtml(m._rawResponse)}</pre></details>`);
+  const entry = saved.history[index];
+  if (!entry) return;
+  const metrics = { ...(entry.metrics || {}), _historyId: entry.id };
+  $('#historyDetailTitle').textContent = entry.topic + ' ? ' + entry.date;
+  $('#historyDetailContent').innerHTML = PracticeReport.renderHistoryDetailHtml(entry, {
+    labels: practiceReportLabels(), escapeHtml, finiteNumber
+  }) + '<div id="historyCoachReport" class="coach-report"></div>';
+  const target = $('#historyCoachReport');
+  if (metrics.summary || metrics.rewritten) renderCoachReport(metrics, target);
+  else target.innerHTML = PracticeReport.renderLegacyFeedbackHtml(metrics, {
+    labels: practiceReportLabels(), escapeHtml
+  });
+  if (metrics._rawResponse) target.insertAdjacentHTML('beforeend',
+    '<details class="raw-agent-response"><summary>?? Agent ???????</summary><pre>' +
+    escapeHtml(metrics._rawResponse) + '</pre></details>');
   $('#historyDialog').showModal();
 }
 
