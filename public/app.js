@@ -330,9 +330,7 @@ function managedProject(provider) {
 }
 
 function initSystemAi() {
-  const projectCount = aiSettings.projects.length;
-  aiSettings = SystemAI.prepareSettings(aiSettings, t);
-  if (aiSettings.projects.length !== projectCount) persistAISettings();
+  ensureManagedProjects();
   const option = document.createElement('option');
   option.value = 'system';
   option.textContent = t('systemAi.name');
@@ -344,6 +342,12 @@ function initSystemAi() {
   window.addEventListener('tabletopics:auth', refreshSystemAiUi);
   systemAiUiController.initialize();
   refreshSystemAiUi();
+}
+
+function ensureManagedProjects() {
+  const projectCount = aiSettings.projects.length;
+  aiSettings = SystemAI.prepareSettings(aiSettings, t);
+  if (aiSettings.projects.length !== projectCount) persistAISettings();
 }
 
 function refreshSystemAiUi() {
@@ -1118,6 +1122,7 @@ ${finiteNumber(x.score)}\
 
 function init() {
   recoveryNotice.initialize();
+  ensureManagedProjects();
   recordingController.initialize();
   initSystemAi();
   initTranslate();
