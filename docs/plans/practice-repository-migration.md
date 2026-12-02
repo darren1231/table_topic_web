@@ -20,7 +20,7 @@
 - getGeneration 只在匯入／遠端替換成功時增加；一般用量或 history 提交不讓同一次 AI 請求失效。
 - 舊唯讀快照仍可讀，寫入流程不得把它當成目前資料。
 - 匯入／還原、換帳號或紀錄消失後，不存舊結果，顯示四語 practice.resultDiscarded 提示並恢復按鈕。
-- 一般 analyzeAnswer 亦檢查此 context；請求的實際用量先記錄，回應失效不撤銷費用或自動重送。
+- `PracticeController.analyze` 亦檢查此 context；請求的實際用量先記錄，回應失效不撤銷費用或自動重送。
 - 既有整份雲端覆蓋及帳號隔離議題另案處理。
 
 ## 剩餘相容入口
@@ -35,8 +35,14 @@
 
 - initSettings 清除 apiUsage 時仍使用 legacy.withDraft；此為目前唯一的 app.js 相容寫入者。
 
-其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。analyzeAnswer、清除 history 按鈕、recordSystemUsage 使用領域動作。
+其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。`PracticeController.analyze`、清除 history 按鈕、`recordSystemUsage` 使用領域動作。
 
 - 領域動作只複製變動的集合；未變動的深凍結分支安全共用。legacy.withDraft 仍以完整 draft 提供過渡期隔離。
 
-- `PracticeScriptActions.capture`／`discardIfStale`：保護 `analyzeAnswer` 的非同步結果。
+- `PracticeScriptActions.capture`／`discardIfStale`：保護 `PracticeController.analyze` 的非同步結果。
+
+## 練習流程控制器
+
+- `PracticeController` closure 擁有 mode、題目草稿、講稿草稿、目前題目索引與最近 history id；`app.js` 只透過公開方法切換、出題、分析及重設草稿。
+- `validateAnalysis`、`switchPracticeDraft`、`createHistoryEntry` 是純函式；分析仍由既有 coach 介面執行，history 仍由 repository `addHistory` 提交。
+- `PracticeReport` 純函式輸出教練報告與歷史詳情 HTML；事件綁定及朗讀仍由組裝端的公開控制器介面連接，不再臨時改 DOM id。

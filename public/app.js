@@ -19,6 +19,7 @@ let systemAiUiController = null;
 let feedbackController = null;
 let navigationController = null, translateController = null;
 let coachController = null;
+let practiceController = null;
 const VERSION_HISTORY = [
   {version:'2.0.0',date:'2026-11-10',changes:['登入 Google 即可使用網站提供的 AI 出題、回饋與語音轉文字，不需要自備 API key；每人有 1 美元的累計額度，用完會自動改用內建教練。','手機錄音時螢幕會保持開啟；錄音被中斷時會保留已錄的內容，按「繼續錄製」即可接著錄。','新增阿拉伯語；Google 登入時可以選擇帳號；加強網頁內容的安全處理。','新增管理員後台，可查看各使用者的 AI 用量與費用。']},
   {version:'1.3.0',date:'2026-08-17',changes:['瀏覽器朗讀改為句子、子句與語言片段佇列，加入逗號、句尾和段落的自然停頓。','支援中英混合逐段選用相符語音，並正確辨識繁中、英文與日文。','加入輕微語速韻律、文字正規化與可安全停止的播放佇列。']},
@@ -70,48 +71,10 @@ function ui(zh, en) { return I18n.fromSource(zh, en); }
 function t(key, variables) { return I18n.translate(key, variables); }
 function updateTodayLabel(){const locale=state.language;const dateText=new Intl.DateTimeFormat(locale,{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('#todayLabel').textContent=`${dateText} · TODAY'S PRACTICE`;}
 
-function analysisButtonLabel(){return state.practiceMode==='manuscript'?ui('分析我的講稿 ✦','Analyze my manuscript ✦'):ui('分析我的回答 ✦','Analyze my answer ✦');}
-function setPracticeMode(mode){
-  const previousMode=state.practiceMode;
-  if(previousMode==='question')state.modeDrafts.question={topic:state.topic,questions:[...state.questions],index:state.index,text:$('#transcript').value};
-  else {state.modeDrafts.manuscript.text=$('#transcript').value;state.modeDrafts.manuscript.title=$('#manuscriptTitleInput').value;}
-  state.practiceMode=mode==='manuscript'?'manuscript':'question';
-  const manuscript=state.practiceMode==='manuscript';
-  resetRecorderForQuestion();
-  $('#feedbackPanel').classList.add('hidden');
-  $('#questionModeButton').classList.toggle('active',!manuscript);
-  $('#manuscriptModeButton').classList.toggle('active',manuscript);
-  $('#topicPanel').classList.toggle('hidden',manuscript);
-  $('#practicePanel').classList.toggle('manuscript-mode',manuscript);
-  $('#manuscriptTitleField').classList.toggle('hidden',!manuscript);
-  const questionDraft=state.modeDrafts.question;
-  const hasQuestion=!manuscript&&questionDraft.questions.length>0;
-  $('#practicePanel').classList.toggle('hidden',!manuscript&&!hasQuestion);
-  $('#practicePanel .section-heading h2').textContent=manuscript?ui('開始自由講稿','Start your manuscript'):ui('開始即興回答','Start your impromptu answer');
-  const transcriptLabel=$('.transcript-wrap label');
-  transcriptLabel.childNodes[0].nodeValue=manuscript?ui('講稿內容 ','Manuscript '):ui('你的回答 ','Your answer ');
-  transcriptLabel.querySelector('span').textContent=manuscript?ui('可直接錄音或輸入文字','Record or type directly'):ui('可直接修改逐字稿','You can edit the transcript');
-  $('#transcript').placeholder=manuscript?ui('直接錄音或在這裡輸入講稿內容⋯','Record or type your manuscript here…'):ui('錄音後逐字稿會出現在這裡，也可以直接輸入你的回答⋯','Your transcript will appear here, or you can type your answer.');
-  $('#analyzeButton').textContent=analysisButtonLabel();
-  $('#nextButton').classList.toggle('hidden',manuscript);
-  $('#retryButton').textContent=manuscript?ui('重新開始','Start over'):ui('再答一次','Try again');
-  if(manuscript){state.topic=ui('自由講稿','Free manuscript');state.questions=[ui('自由講稿內容','Free manuscript')];state.index=0;$('#manuscriptTitleInput').value=state.modeDrafts.manuscript.title||'';$('#transcript').value=state.modeDrafts.manuscript.text;requestAnimationFrame(()=>$('#manuscriptTitleInput').focus());}
-  else {state.topic=questionDraft.topic;state.questions=[...questionDraft.questions];state.index=Math.min(questionDraft.index,Math.max(0,state.questions.length-1));$('#topicInput').value=state.topic;$('#transcript').value=questionDraft.text;if(hasQuestion){$('#questionText').textContent=state.questions[state.index];$('#topicBadge').textContent=state.topic;$('#questionIndex').textContent=state.language==='en-US'?`Question ${state.index+1} of ${state.questions.length}`:`第 ${state.index+1} / ${state.questions.length} 題`;}}
-  updateCharCount();
-  applyUiLanguage();
-}
-
 const questionTemplates = new Proxy({}, { get: (_, locale) => I18n.questionTemplates(locale) });
 
 let state = {
   language: localStorage.getItem(UI_LANGUAGE_KEY) || 'zh-TW',
-  practiceMode: 'question',
-  modeDrafts: {
-    question: { topic: '', questions: [], index: 0, text: '' },
-    manuscript: { title: '', text: '' }
-  },
-  topic: '', questions: [], index: 0,
-  currentHistoryId: null,
   currentView: 'practice',
 };
 const practiceRepository = PracticeRepository.create({
@@ -151,7 +114,7 @@ const practiceStatsController = PracticeStatsUI.createPracticeStatsController({ 
   calculateStreaks: history => PracticeStats.calculateStreaks(history),
   localDateKey, safeDataId, now: () => new Date(Date.now()),
   startPractice: mode => startPracticeFlow(mode),
-  openHistory: index => openHistoryDetail(index) });
+  openHistory: index => practiceController?.openHistoryDetail(index) });
 
 function shuffle(items) { return BuiltinCoach.shuffle(items); }
 function localDateKey(date = new Date()) { return PracticeStats.localDateKey(date); }
@@ -245,7 +208,7 @@ ${escapeHtml(x.date)}\
 </time></article>\
 `).join('');
   list.querySelectorAll('.history-item').forEach(el => {
-    const open = () => openHistoryDetail(Number(el.dataset.historyIndex));
+    const open = () => practiceController.openHistoryDetail(Number(el.dataset.historyIndex));
     el.onclick = open;
     el.onkeydown = e => {
       if (e.key === 'Enter' || e.key === ' ') open();
@@ -317,10 +280,54 @@ coachController = CoachSystem.createCoachSystem({
   getProject: getActiveProject, builtinCoach: localProvider,
   callAgent: (instruction, project, kind) => byokController.callAgent(
     instruction, project, kind, systemAiUiController.isExhausted()),
-  getLocale: () => state.language, getPracticeMode: () => state.practiceMode,
+  getLocale: () => state.language, getPracticeMode: () => practiceController?.getMode() || 'question',
   waitUntilReady: async () => { await window.tableTopicsCloud?.ready; },
   extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
   ui, toast
+});
+practiceController = PracticeController.createPracticeController({
+  document,
+  coach: {
+    generateQuestions: (...args) => coachController.generateQuestions(...args),
+    analyze: text => coachController.analyze(text)
+  },
+  recorder: {
+    getStatus: () => recordingController.getStatus(),
+    reset: options => recordingController.reset(options),
+    pause: () => recordingController.pause(), stop: () => recordingController.stop()
+  },
+  repository: {
+    getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
+    addHistory: entry => practiceRepository.addHistory(entry),
+    addReviewCard: card => practiceRepository.addReviewCard(card)
+  },
+  renderReportHtml: (result, addedIds) => PracticeReport.renderCoachReportHtml(result, {
+    addedIds, labels: PracticeReport.labels(ui, state.language), escapeHtml, finiteNumber, parseScore
+  }),
+  renderHistoryHtml: entry => PracticeReport.renderHistoryDetailHtml(entry, {
+    labels: PracticeReport.labels(ui, state.language), escapeHtml, finiteNumber
+  }),
+  renderLegacyFeedbackHtml: metrics => PracticeReport.renderLegacyFeedbackHtml(metrics, {
+    labels: PracticeReport.labels(ui, state.language), escapeHtml
+  }),
+  renderRawResponse: value => '<details class="raw-agent-response">' +
+    '<summary>查看 Agent 的完整原始回覆</summary><pre>' + escapeHtml(value) + '</pre></details>',
+  bindSpeech: (container, result) => speechController.bind(container, {
+    text: result.rewritten || '', language: CONFIG.languages[state.language] ? state.language : 'en-US'
+  }),
+  normalizeResult: normalizeCoachResult,
+  createReviewCardDraft: draft => ReviewCards.createCardDraft(draft),
+  confirm: message => confirm(message),
+  stats: { renderStats: updateStats, renderCalendar },
+  refreshHistory: renderHistory,
+  review: { refreshBadge: () => reviewController.refreshBadge(),
+    restoreCards: ids => reviewController.restoreCards(ids),
+    trashCards: ids => reviewController.trashCards(ids),
+    render: () => reviewController.render() },
+  practiceScriptActions, getLanguage: () => state.language, activeTranscriptionMode,
+  updateCharCount, applyUiLanguage, makeId, localDateKey,
+  now: () => new Date(Date.now()), requestAnimationFrame,
+  dailyGoal: CONFIG.dailyGoal, t, ui, toast
 });
 
 function getActiveProject() {
@@ -600,102 +607,6 @@ function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage
 function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fallback); }
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
-function practiceReportLabels() {
-  return {
-    english: state.language === 'en-US',
-    improvementTitle: '????', comparisonLabel: '????',
-    addToReview: ui('????', 'Add to review'), before: ui('??', 'Before'),
-    after: ui('??', 'After'), grammarCorrect: 'Grammar correct', grammarNote: 'Grammar note',
-    originalNote: '????', improvedNote: '????', summary: '????',
-    improvements: '????', comparisons: '????????', rewritten: '?????? 1?2 ???',
-    listen: ui('????', 'Listen'), stop: ui('??', 'Stop'), voice: ui('??', 'Voice'),
-    chooseVoice: ui('??????', 'Choose reading voice'),
-    defaultVoice: ui('??????', 'Device default'), speed: ui('??', 'Speed'),
-    chooseSpeed: ui('??????', 'Choose reading speed'),
-    speechNote: ui('????????????????????? Natural?Enhanced ? Premium ????????? AI ? API?',
-      'Naturalness depends on voices installed on your device. Try a voice named Natural, Enhanced, or Premium. No AI or API call is made.'),
-    scores: '????', scoreItem: '????', original: '??', improved: '???',
-    overall: '??', structure: '??', detail: '??', fluency: '??',
-    yourAnswer: '????', missingTranscript: '??????????',
-    strength: '??????', improve: '????', missingFeedback: '???????????'
-  };
-}
-function renderCoachReport(r, container = $('#coachReport')) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  r = normalizeCoachResult(r);
-  const addedIds = saved.reviewCards.filter(card => card.status !== 'trashed').map(card => card.id);
-  container.innerHTML = PracticeReport.renderCoachReportHtml(r, {
-    addedIds, labels: practiceReportLabels(), escapeHtml, finiteNumber, parseScore
-  });
-  bindReviewToggles(container, r);
-  speechController.bind(container, { text: r.rewritten || '',
-    language: CONFIG.languages[state.language] ? state.language : 'en-US' });
-  applyUiLanguage();
-}
-
-function bindReviewToggles(container,result){container.querySelectorAll('[data-review-index]').forEach(input=>{input.onchange=()=>toggleReviewCard(result,Number(input.dataset.reviewIndex),input);});}
-function toggleReviewCard(result, index, input) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const historyId = result._historyId || state.currentHistoryId;
-  if (!historyId) {
-    input.checked = false;
-    return toast(ui('請先完成並保存這次分析', 'Please finish and save this analysis first'));
-  }
-  const id = historyId + ':' + index;
-  const existing = saved.reviewCards.find(card => card.id === id);
-  if (input.checked && existing?.status === 'trashed') {
-    reviewController.restoreCards([id]);
-    return;
-  }
-  if (input.checked && !existing) {
-    const pair = result.comparisons[index];
-    const history = saved.history.find(item => item.id === historyId);
-    const now = new Date().toISOString();
-    const outcome = practiceRepository.addReviewCard(ReviewCards.createCardDraft({
-      id, language: history?.language || state.language,
-      topic: history?.topic || state.topic, question: history?.question || '',
-      label: pair.label || '', before: pair.before || '', after: pair.after || '',
-      extra: { sourceHistoryId: historyId, comparisonIndex: index,
-        isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
-        grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
-        grammarExample: pair.grammarExample || '', tags: [], createdAt: now,
-        updatedAt: now, dueAt: now, intervalDays: 0, easeFactor: 2.3,
-        repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null, status: 'active' }
-    }));
-    if (outcome.status === 'added') toast(ui('已加入今日複習', 'Added to today’s review'));
-  }
-  if (!input.checked && existing) {
-    if (existing.repetitions > 0 && !confirm(ui('這張卡已有複習紀錄，確定移到垃圾桶嗎？', 'This card has review history. Move it to trash?'))) {
-      input.checked = true;
-      return;
-    }
-    reviewController.trashCards([id]);
-    return;
-  }
-  reviewController.refreshBadge();
-  reviewController.render();
-}
-
-function openHistoryDetail(index) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const entry = saved.history[index];
-  if (!entry) return;
-  const metrics = { ...(entry.metrics || {}), _historyId: entry.id };
-  $('#historyDetailTitle').textContent = entry.topic + ' ? ' + entry.date;
-  $('#historyDetailContent').innerHTML = PracticeReport.renderHistoryDetailHtml(entry, {
-    labels: practiceReportLabels(), escapeHtml, finiteNumber
-  }) + '<div id="historyCoachReport" class="coach-report"></div>';
-  const target = $('#historyCoachReport');
-  if (metrics.summary || metrics.rewritten) renderCoachReport(metrics, target);
-  else target.innerHTML = PracticeReport.renderLegacyFeedbackHtml(metrics, {
-    labels: practiceReportLabels(), escapeHtml
-  });
-  if (metrics._rawResponse) target.insertAdjacentHTML('beforeend',
-    '<details class="raw-agent-response"><summary>?? Agent ???????</summary><pre>' +
-    escapeHtml(metrics._rawResponse) + '</pre></details>');
-  $('#historyDialog').showModal();
-}
-
 function persistAISettings() {
   if (!dataRecovery.isWriteBlocked(AI_CONFIG_KEY)) dataRecovery.write(AI_CONFIG_KEY, JSON.stringify(aiSettings));
 }
@@ -762,33 +673,6 @@ function initSettings() {
   $('#closeHistoryButton').onclick = () => $('#historyDialog').close();
 }
 
-async function generatePractice() {
-  const topic = $('#topicInput').value.trim();
-  if (!topic) { toast('先寫下一個今天想聊的主題'); $('#topicInput').focus(); return; }
-  state.topic = topic; state.index = 0;
-  $('#generateButton').textContent = ui('正在想題目⋯','Creating questions…'); $('#generateButton').disabled = true;
-  try {
-    state.questions = await coachController.generateQuestions(topic, state.language, CONFIG.dailyGoal);
-  } catch (error) {
-    toast(`${ui('Agent 出題失敗','Agent question generation failed')}: ${error.message}`);
-    $('#generateButton').innerHTML = `${ui('產生題目','Generate questions')} <span>→</span>`;
-    $('#generateButton').disabled = false;
-    return;
-  }
-  $('#generateButton').innerHTML = `${ui('產生題目','Generate questions')} <span>→</span>`; $('#generateButton').disabled = false;
-  showQuestion(); $('#practicePanel').classList.remove('hidden'); $('#feedbackPanel').classList.add('hidden');
-  $('#practicePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function showQuestion() {
-  resetRecorderForQuestion();
-  $('#questionText').textContent = state.questions[state.index];
-  $('#topicBadge').textContent = state.topic;
-  $('#questionIndex').textContent = state.language==='en-US'?`Question ${state.index + 1} of ${state.questions.length}`:`第 ${state.index + 1} / ${state.questions.length} 題`;
-  $('#transcript').value = ''; $('#charCount').textContent = state.language==='en-US'?'0 characters':'0 字';
-}
-
-function resetRecorderForQuestion() { recordingController.reset({ announce: false }); }
 async function startRecording() { return recordingController.start(); }
 function pauseRecording() { return recordingController.pause(); }
 function stopRecording() { return recordingController.stop(); }
@@ -812,48 +696,6 @@ async function transcribeAudioBlobV2(blob, project) {
   return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
 }
 function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
-async function analyzeAnswer() {
-  const text = $('#transcript').value.trim();
-  const manuscriptTitle=$('#manuscriptTitleInput').value.trim();
-  const recording = recordingController.getStatus();
-  if(state.practiceMode==='manuscript'&&!manuscriptTitle){toast(ui('請先輸入演講標題，方便日後找到這筆紀錄','Enter a speech title so you can find this record later'));$('#manuscriptTitleInput').focus();return;}
-  if(recording.isTranscribing){toast(ui('請等待 API 完成轉錄','Please wait for API transcription to finish'));return;}
-  if(recording.isRecording&&activeTranscriptionMode()==='api'){pauseRecording();toast(ui('正在轉錄，完成後請再按一次分析','Transcribing now. Tap Analyze again when it finishes.'));return;}
-  if (text.length < 15) { toast('回答再多一點，至少 15 個字才能分析'); return; }
-  if (recording.isRecording) stopRecording();
-  const requestContext = practiceScriptActions.capture(null);
-  $('#analyzeButton').textContent = ui('分析中⋯','Analyzing…'); $('#analyzeButton').disabled = true;
-  let result;
-  try {
-    result = await coachController.analyze(text);
-  } catch (error) {
-    toast(`${ui('Agent 分析失敗','Agent analysis failed')}: ${error.message}`);
-    $('#analyzeButton').textContent = analysisButtonLabel();
-    $('#analyzeButton').disabled = false;
-    return;
-  }
-  $('#analyzeButton').textContent = analysisButtonLabel(); $('#analyzeButton').disabled = false;
-  if (practiceScriptActions.discardIfStale(requestContext)) return;
-  $('#overallScore').textContent = result.overall;
-  ['structure','detail','fluency'].forEach(key => { $(`#${key}Score`).textContent = result[key]; $(`#${key}Bar`).style.width = `${result[key]}%`; });
-  $('#strengthText').textContent = result.strength; $('#improveText').textContent = result.improve;
-  const historyId=makeId('practice');state.currentHistoryId=historyId;result._historyId=historyId;
-  const savedTitle=state.practiceMode==='manuscript'?manuscriptTitle:state.topic;
-  practiceRepository.addHistory({ id:historyId, date:localDateKey(), completedAt:new Date().toISOString(), mode:state.practiceMode,
-    language:state.language, title:state.practiceMode==='manuscript'?manuscriptTitle:'', topic:savedTitle,
-    question:state.practiceMode==='manuscript'?ui('自由講稿','Free manuscript'):state.questions[state.index],
-    answer:text, score:result.overall, metrics:result });
-  renderCoachReport(result);
-  $('#rawAgentResponse').textContent=result._rawResponse||ui('目前使用內建教練，沒有外部 API 原始回覆。','The built-in coach is active, so there is no external API response.');
-  $('#feedbackPanel').classList.remove('hidden'); $('#feedbackPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  renderHistory(); updateStats(); renderCalendar(); reviewController.refreshBadge();
-}
-
-function nextQuestion() {
-  if (state.index < state.questions.length - 1) { state.index++; showQuestion(); $('#feedbackPanel').classList.add('hidden'); $('#practicePanel').scrollIntoView({ behavior:'smooth' }); }
-  else { toast('今天的三題完成了，做得很好！'); $('#nextButton').textContent = '今日完成 ✓'; }
-}
-
 function hasPendingAuthCallback(){
   const hash=new URLSearchParams(location.hash.replace(/^#/,''));
   const query=new URLSearchParams(location.search);
@@ -919,11 +761,9 @@ function changePracticeLanguage(language,{announce=false,persistLanguage=true}={
 function startPracticeFlow(mode,options={}){
   if(mode==='review'){goToView('review');return;}
   const practiceMode=mode==='manuscript'?'manuscript':'question',language=options.language||state.language,languageChanged=language!==state.language;
-  changePracticeLanguage(language);setPracticeMode(practiceMode);
-  if(options.resetDraft&&languageChanged){
-    state.modeDrafts.question={topic:'',questions:[],index:0,text:''};state.topic='';state.questions=[];state.index=0;
-    $('#topicInput').value='';$('#transcript').value='';$('#practicePanel').classList.add('hidden');updateCharCount();
-  }
+  changePracticeLanguage(language);
+  practiceController.setMode(practiceMode);
+  if(options.resetDraft&&languageChanged)practiceController.clearQuestionDraft();
   goToView('practice');
 }
 
@@ -948,6 +788,7 @@ function init() {
   practiceStatsController.initialize();
   reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();
   reviewController.render();
+  practiceController.initialize();
   navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
     allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
     hasPendingAuthCallback, onLeave: view => {
@@ -957,41 +798,10 @@ function init() {
   document.querySelectorAll('[data-practice-flow]').forEach(card=>card.onclick=()=>startPracticeFlow(card.dataset.practiceFlow));
   $('#scoreTrendsButton').onclick = () => { closeSettingsMenu(); goToView('trends'); };
   $('#streakButton').onclick=()=>goToView('calendar');$('#reviewNavButton').onclick=()=>goToView('review');
-  $('#questionModeButton').onclick=()=>setPracticeMode('question');$('#manuscriptModeButton').onclick=()=>setPracticeMode('manuscript');
-  $('#generateButton').onclick = generatePractice;
-  $('#topicInput').onkeydown = e => { if (e.key === 'Enter') generatePractice(); };
   $('#randomTopicButton').onclick = () => { const topics = CONFIG.languages[state.language].topics; $('#topicInput').value = topics[Math.floor(Math.random() * topics.length)]; };
   $('#languageSelect').onchange = e => changePracticeLanguage(e.target.value,{announce:true});
   $('#clearAnswerButton').onclick = clearAnswer;
-  $('#transcript').oninput = updateCharCount; $('#manuscriptTitleInput').oninput = e => { state.modeDrafts.manuscript.title = e.target.value; };
-  $('#analyzeButton').onclick = analyzeAnswer;
-  $('#retryButton').onclick = () => { $('#feedbackPanel').classList.add('hidden'); $('#transcript').value = ''; updateCharCount(); $('#practicePanel').scrollIntoView({behavior:'smooth'}); };
-  $('#nextButton').onclick = nextQuestion;
-  $('#regenerateButton').onclick = async event => {
-    event.preventDefault();
-    const button = $('#regenerateButton');
-    const card = $('.question-card');
-    if (button.disabled) return;
-    button.disabled = true;
-    card.classList.add('is-loading');
-    pauseRecording();
-    try {
-      const newQuestion = (await coachController.generateQuestions(
-        state.topic, state.language, 1))[0];
-      state.questions[state.index] = newQuestion;
-      showQuestion();
-      $('#feedbackPanel').classList.add('hidden');
-      requestAnimationFrame(() => $('#practicePanel').scrollIntoView({
-        behavior: 'smooth', block: 'start'
-      }));
-      toast('已換一個新題目，錄音已重置');
-    } catch (error) {
-      toast(`換題失敗：${error.message}`);
-    } finally {
-      button.disabled = false;
-      card.classList.remove('is-loading');
-    }
-  };
+  $('#transcript').oninput = updateCharCount;
 
   $('#copyRawResponseButton').onclick=async()=>{try{await navigator.clipboard.writeText($('#rawAgentResponse').textContent);toast('已複製 Agent 原始回覆');}catch{toast('複製失敗，請手動選取文字');}};
   $('#clearHistoryButton').onclick = () => {

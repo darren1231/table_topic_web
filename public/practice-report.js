@@ -6,6 +6,26 @@
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
   }
+  function labels(ui, language) {
+    return {
+      english: language === 'en-US',
+      improvementTitle: '改善重點', comparisonLabel: '句子優化',
+      addToReview: ui('加入複習', 'Add to review'), before: ui('原句', 'Before'),
+      after: ui('改後', 'After'), grammarCorrect: 'Grammar correct', grammarNote: 'Grammar note',
+      originalNote: '原稿說明', improvedNote: '改後說明', summary: '教練總評',
+      improvements: '逐點改進', comparisons: '原句與優化句對照', rewritten: '改進後的完整 1–2 分鐘稿',
+      listen: ui('聆聽文章', 'Listen'), stop: ui('停止', 'Stop'), voice: ui('語音', 'Voice'),
+      chooseVoice: ui('選擇朗讀語音', 'Choose reading voice'),
+      defaultVoice: ui('裝置預設語音', 'Device default'), speed: ui('速度', 'Speed'),
+      chooseSpeed: ui('選擇朗讀速度', 'Choose reading speed'),
+      speechNote: ui('自然度取決於裝置已安裝的語音；可嘗試名稱含 Natural、Enhanced 或 Premium 的語音。全程不呼叫 AI 或 API。',
+        'Naturalness depends on voices installed on your device. Try a voice named Natural, Enhanced, or Premium. No AI or API call is made.'),
+      scores: '分項評分', scoreItem: '評分項目', original: '原稿', improved: '改進後',
+      overall: '整體', structure: '結構', detail: '具體', fluency: '流暢',
+      yourAnswer: '你的回答', missingTranscript: '舊紀錄沒有保存逐字稿',
+      strength: '做得好的地方', improve: '改善方式', missingFeedback: '舊紀錄沒有保存這項回饋'
+    };
+  }
   function renderCoachReportHtml(result, options) {
     const { addedIds = [], labels, escapeHtml, finiteNumber = finite, parseScore = finite } = options;
     const hasAdded = id => addedIds instanceof Set ? addedIds.has(id) : addedIds.includes(id);
@@ -90,5 +110,5 @@
       `${escapeHtml(labels.improve)}</h4><p>${escapeHtml(metrics.improve || labels.missingFeedback)}`+
       `</p></article></div>`;
   }
-  return { renderCoachReportHtml, renderHistoryDetailHtml, renderLegacyFeedbackHtml };
+  return { labels, renderCoachReportHtml, renderHistoryDetailHtml, renderLegacyFeedbackHtml };
 });

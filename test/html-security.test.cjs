@@ -1,4 +1,4 @@
-const assert = require('node:assert/strict');
+﻿const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { app, Element } = require('./helpers/frontend.cjs');
 const Byok = require('../public/byok.js');
@@ -74,8 +74,7 @@ function createByok(b) {
 test('history, detail and day views encode stored fields and format only finite scores', async () => {
   const b = fixture();
   b.run("practiceRepository.legacy.withDraft(saved => {saved.history=[{id:payload,topic:payload,question:payload,answer:payload,date:payloa\
-d,score:payload,metrics:{structure:payload,detail:\"Infinity\",fluency:payload,_rawResponse:payload}}];}); renderHistory(); openHi\
-storyDetail(0);");
+d,score:payload,metrics:{structure:payload,detail:\"Infinity\",fluency:payload,_rawResponse:payload}}];}); renderHistory(); practiceController.openHistoryDetail(0);");
   await safeHtml(b.get('#historyList').innerHTML);
   await safeHtml(b.get('#historyDetailContent').innerHTML);
   await safeHtml(b.get('#historyCoachReport').innerHTML);
@@ -87,7 +86,7 @@ storyDetail(0);");
 
 test('AI report notes remain quoted text and malformed numeric output cannot create markup', async () => {
   const b = fixture();
-  b.run('renderCoachReport({summary:payload,rewritten:payload,overall:payload,improvements:[{title:payload,detail:payload}],comparisons:[{b\
+  b.run('practiceController.presentReport({summary:payload,rewritten:payload,overall:payload,improvements:[{title:payload,detail:payload}],comparisons:[{b\
 efore:payload,after:payload}],scoreDetails:[{name:payload,before:72,after:90,beforeNote:payload,afterNote:payload}]});');
   await safeHtml(b.get('#coachReport').innerHTML);
   assert.ok(b.get('#coachReport').innerHTML.includes('&quot; onmouseover=&quot;x'));
@@ -178,7 +177,7 @@ test('normal history markup, card identifiers, note text and pricing links retai
   assert.ok(html.includes('data-library-edit="practice_1:0"'));
   assert.ok(html.includes('library-status status-archived'));
   b.context.note = 'Speaker\'s "opening"';
-  b.run('renderCoachReport({scoreDetails:[{before:70,after:90,beforeNote:note}]});');
+  b.run('practiceController.presentReport({scoreDetails:[{before:70,after:90,beforeNote:note}]});');
   const root = await safeHtml(b.get('#coachReport').innerHTML);
   const titles = [];
   (function walk(node) { for (const attr of node.attrs || []) if (attr.name === 'title') titles.push(attr.value); for (const child of node.childNodes || []) walk(child); })(root);

@@ -16,7 +16,7 @@ for (const fixture of fixtures) {
     assert.equal(metrics.improvements[0].detail, typeof fixture.metrics.improvements[0] === 'string' ? fixture.metrics.improvements[0] : fixture.metrics.improvements[0].detail);
     const b = app({ signedIn: false }); b.context.imported = result.payload.data.practice;
     b.nodes.set('#historyCoachReport', new Element());
-    assert.doesNotThrow(() => b.run('practiceRepository.restoreRemote(imported); openHistoryDetail(0);'));
+    assert.doesNotThrow(() => b.run('practiceRepository.restoreRemote(imported); practiceController.openHistoryDetail(0);'));
     assert.equal(result.payload.data.practice.history.length, 1);
     assert.equal(input.history[0].score, '72');
     assert.equal(result.payload.data.practice.history[0]._displayOriginals.score, '72');
@@ -53,12 +53,12 @@ test('invalid backup errors identify the data category and one-based record inde
 test('actual app generation paths produce a backup that can be restored', async () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
   b.nodes.set('#revealAnswerButton', new Element());
-  await b.run(`\
-state.language='en-US'; state.topic='Gardens'; state.questions=['Why gardens?'];
-    $('#transcript').value='I agree because gardens help people. Finally, they bring us together.'; analyzeAnswer();\
-`);
+  b.run("state.language='en-US'; $('#topicInput').value='Gardens';");
+  await b.run('practiceController.generate()');
+  b.get('#transcript').value = 'I agree because gardens help people. Finally, they bring us together.';
+  await b.run('practiceController.analyze()');
   b.run(`\
-toggleReviewCard(saved.history[0].metrics,0,{checked:true});
+practiceController.toggleReviewCard(saved.history[0].metrics,0,{checked:true});
     practiceRepository.rateCard(practiceRepository.getReadOnlySnapshot().reviewCards[0].id, 'good', {
       now: () => Date.parse('2026-11-10T04:00:00Z'), makeId: () => 'review_backup' });
     practiceRepository.legacy.withDraft(saved=>{saved.scripts=[{id:'legacy',paragraphs:[{id:'p',text:'Old manuscript',
