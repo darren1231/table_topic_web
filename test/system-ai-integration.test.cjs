@@ -141,17 +141,17 @@ test('recording uses system transcription, preserves text, and rejects oversized
   const b = app({ fetch: async (url, init) => { calls.push({ url, init }); return success(); } });
   b.run('getActiveProject().smartCorrection=false');
   b.context.audio = new Blob(['audio'], { type: 'audio/webm' });
-  await b.run('transcribeAudioBlobV2(audio,getActiveProject())');
+  const transcript = await b.run('recordingController.transcribeBlob(audio,getActiveProject())');
   assert.equal(calls.length, 1);
   assert.ok(calls.every(call => call.url === '/api/ai/transcribe' && call.init.body.get('kind') === 'transcription'));
-  assert.equal(b.get('#transcript').value, 'Transcript');
+  assert.equal(transcript, 'Transcript');
+  assert.equal(b.get('#transcript').value, '');
   assert.equal(b.run('saved.apiUsage.filter(item=>item.kind==="transcription"&&item.estimatedCost===0.0045).length'), 1);
   b.context.audio = new Blob([new Uint8Array(4 * 1024 * 1024 + 1)]);
-  b.run('state.isTranscribing=true; updateRecorderControls()');
-  await b.run('transcribeAudioBlobV2(audio,getActiveProject())');
+  await b.run('recordingController.transcribeBlob(audio,getActiveProject())');
   assert.equal(calls.length, 1);
   assert.equal(b.get('#toast').textContent, b.run('t("systemAi.audioTooLarge")'));
-  assert.equal(b.run('state.isTranscribing'), false);
+  assert.equal(b.run('recordingController.getStatus().isTranscribing'), false);
   assert.equal(b.get('#resumeRecordButton').disabled, false);
 });
 

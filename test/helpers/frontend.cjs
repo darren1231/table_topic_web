@@ -54,15 +54,18 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
     location: null,
     scrollTo() {},
     addEventListener(name, listener) { events.set(name, [...(events.get(name) || []), listener]); },
+    removeEventListener(name, listener) { events.set(name, (events.get(name) || []).filter(item => item !== listener)); },
     dispatchEvent(event) { for (const listener of events.get(event.type) || []) listener(event); },
   };
   const context = vm.createContext({
     window, document: { visibilityState: 'visible', querySelector: get, querySelectorAll: () => [], getElementById: id => get(`#${id}`), createElement,
       addEventListener(name, listener) { const key = `document:${name}`; events.set(key, [...(events.get(key) || []), listener]); },
+      removeEventListener(name, listener) { const key = `document:${name}`; events.set(key, (events.get(key) || []).filter(item => item !== listener)); },
       dispatchEvent(event) { for (const listener of events.get(`document:${event.type}`) || []) listener(event); } },
     localStorage, sessionStorage: localStorage, console, Blob, FormData, Response, Request, URL, URLSearchParams, Intl,
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    requestAnimationFrame: callback => callback(),
     location: { hash: '', origin: 'https://app.example.invalid', pathname: '/' },
     I18n: { ready: new Promise(() => {}), fromSource: (source, english) => english || source,
       setLocale() {}, apply() {},
@@ -72,6 +75,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
     SpeechUtils: require('../../public/speech-utils.js'), CoachResultUtils: require('../../public/coach-result-utils.js'),
     WakeLock: require('../../public/wake-lock.js'),
     RecordingSession: require('../../public/recording-session.js'),
+    RecordingController: require('../../public/recording-controller.js'),
   });
   window.location = context.location;
   if (now !== undefined) {
@@ -105,6 +109,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.context.FeedbackUI = require('../../public/feedback-ui.js');
   b.context.BackupImport = require('../../public/backup-import.js');
   b.context.PracticeRepository = require('../../public/practice-repository.js');
+  b.context.RecordingController = require('../../public/recording-controller.js');
   b.context.PracticeScriptActions = require('../../public/practice-script-actions.js');
   b.context.StorageRecovery = require('../../public/storage-recovery.js');
   b.context.UsageStats = require('../../public/usage-stats.js');

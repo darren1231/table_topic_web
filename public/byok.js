@@ -81,7 +81,7 @@
     finiteNumber, makeId, callSystemText, renderSystemUsageDashboard,
     renderManagedProjectSettings, saveManagedProject, selectProvider, interpretResponse,
     normalizeApiUsage, defaultPrompts,
-    setTranscribing, updateRecorderControls, polishTranscript, toast }) {
+    polishTranscript, toast }) {
     const $ = selector => document.querySelector(selector);
     const providerDefaults = provider => provider === 'openai'
       ? { model: 'gpt-5.4-mini', endpoint: 'https://api.openai.com/v1/responses',
@@ -422,10 +422,8 @@
           button.textContent = ui('測試連線', 'Test connection');
         });
     }
-    async function transcribeAudioBlobV2(blob, project, systemTranscribe, audioUi) {
+    async function transcribeAudioBlobV2(blob, project, systemTranscribe) {
       if (!enabled || project.provider === 'system') return systemTranscribe(blob, project);
-      setTranscribing(true);
-      updateRecorderControls();
       setTranscriptionApiStatus(ui(`正在呼叫 Audio API：${project.transcriptionModel}`,
         `Calling Audio API: ${project.transcriptionModel}`), 'calling');
       $('#recordStatus').textContent = ui('第一階段：Audio-to-Text 進行中',
@@ -460,7 +458,7 @@
             'Audio API succeeded; Agent cleanup in progress…'), 'calling');
           finalText = await polishTranscript(rawText, project);
         }
-        audioUi.appendTranscript(finalText);
+
         const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
         const time = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit',
           second: '2-digit' }).format(new Date());
@@ -468,15 +466,12 @@
           `✓ Audio API called successfully · ${project.transcriptionModel} · ${time}`), 'success');
         $('#recordStatus').textContent = ui('智慧轉錄完成，可繼續錄製',
           'Smart transcription complete. You can continue recording.');
+        return finalText;
       } catch (error) {
         setTranscriptionApiStatus(`${ui('Audio API 調用失敗', 'Audio API call failed')}: ${error.message}`, 'error');
         toast(`${ui('Audio-to-Text 失敗', 'Audio-to-Text failed')}: ${error.message}`);
         $('#recordStatus').textContent = ui('轉錄失敗，請檢查 Endpoint、模型與 API Key',
           'Transcription failed. Check endpoint, model, and API key.');
-      } finally {
-        setTranscribing(false);
-        audioUi.clearChunks();
-        updateRecorderControls();
       }
     }
     function refreshManagedSettings(fallback) {

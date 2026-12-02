@@ -89,10 +89,10 @@ test('BYOK transcription records usage and forwards transcript to its UI adapter
   const project = { ...f.projects[0], provider: 'openai', endpoint: 'https://provider.invalid/audio',
     apiKey: 'secret-placeholder', transcriptionModel: 'transcribe', smartCorrection: false };
   let text = '';
-  await f.controller.transcribeAudioBlobV2(new Blob(['audio'], { type: 'audio/webm' }), project,
-    async () => { throw new Error('System fallback should not run'); }, {
-      appendTranscript(value) { text = value; }, clearChunks() {}
-    });
+  const transcript = await f.controller.transcribeAudioBlobV2(
+    new Blob(['audio'], { type: 'audio/webm' }), project,
+    async () => { throw new Error('System fallback should not run'); });
+  text = transcript;
   assert.equal(text, 'Transcript');
   assert.equal(f.repository.getReadOnlySnapshot().apiUsage[0].kind, 'transcription');
   assert.equal(f.repository.getReadOnlySnapshot().apiUsage[0].status, 'success');

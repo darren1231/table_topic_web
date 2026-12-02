@@ -2,7 +2,7 @@ const { app } = require('./frontend.cjs');
 
 function recordingBrowser(mode = 'api', fetch) {
   const b = app({ fetch });
-  const recorders = [], streams = [], timers = new Map();
+  const recorders = [], streams = [], recognitions = [], timers = new Map();
   let nextTimer = 0;
   b.context.clearInterval = id => timers.delete(id);
   b.context.setInterval = fn => { const id = ++nextTimer; timers.set(id, fn); return id; };
@@ -30,11 +30,13 @@ function recordingBrowser(mode = 'api', fetch) {
     }
   }
   b.context.MediaRecorder = b.window.MediaRecorder = MediaRecorder;
-  b.window.SpeechRecognition = class { start() {} stop() {} abort() {} };
+  b.window.SpeechRecognition = class { constructor() { recognitions.push(this); } start() {} stop() {} abort() {} };
   const wake = { acquires: 0, releases: 0, acquire() { this.acquires++; }, release() { this.releases++; } };
   b.context.WakeLock = wake;
   b.run(`getActiveProject().transcriptionMode = '${mode}'; getActiveProject().smartCorrection = false;`);
-  return { ...b, recorders, streams, timers, wake,
+  b.run('recordingController.initialize()');
+  return { ...b, recorders, streams, recognitions, timers, wake,
+    recording: b.run('recordingController'),
     tick(seconds) { for (let i = 0; i < seconds; i++) for (const fn of [...timers.values()]) fn(); },
     visible(value) { b.context.document.visibilityState = value ? 'visible' : 'hidden'; b.context.document.dispatchEvent({ type: 'visibilitychange' }); },
     async settle() { for (let i = 0; i < 30; i++) await Promise.resolve(); await new Promise(setImmediate); },

@@ -107,10 +107,6 @@ let state = {
     manuscript: { title: '', text: '' }
   },
   topic: '', questions: [], index: 0,
-  isRecording: false, isPaused: false, isTranscribing: false,
-  discardAudio: false, seconds: 0, timerId: null,
-  recognition: null, recognitionRestartTimer: null, browserFinalText: '',
-  mediaRecorder: null, mediaStream: null, audioChunks: [],
   speechUtterance: null, speechControls: null, speechChunks: [],
   speechQueue: SpeechUtils.createQueueState(), currentHistoryId: null,
   currentView: 'practice',
@@ -258,6 +254,29 @@ function basicEnglishGrammarReview(text){return BuiltinCoach.basicEnglishGrammar
 
 // Provider boundary: replace these methods with calls to any AI backend later.
 const localProvider = BuiltinCoach.createLocalProvider({questionTemplates,getLanguage:()=>state.language});
+function activeTranscriptionMode(){const project=getActiveProject();return project.provider==='builtin'?'browser':project.transcriptionMode||'browser';}
+
+const recordingController = RecordingController.createRecordingController({
+  document, window, getMediaDevices: () => navigator.mediaDevices,
+  getMediaRecorder: () => window.MediaRecorder,
+  getSpeechRecognition: () => window.SpeechRecognition || window.webkitSpeechRecognition,
+  recorderOptions: type => SystemAI.recorderOptions(type),
+  wakeLock: { acquire: () => WakeLock.acquire(), release: () => WakeLock.release() },
+  RecordingSession, getMode: activeTranscriptionMode, getProject: getActiveProject,
+  transcribe: transcribeAudioBlobV2,
+  onTranscript: (text, { append = false } = {}) => {
+    const previous = $('#transcript').value.trim();
+    $('#transcript').value = append && previous ? previous + '\n' + text : text;
+    updateCharCount();
+  },
+  getTranscript: () => $('#transcript').value,
+  getLocale: () => CONFIG.languages[state.language].locale,
+  t, ui, toast, setInterval: (...args) => globalThis.setInterval(...args),
+  clearInterval: (...args) => globalThis.clearInterval(...args),
+  setTimeout: (...args) => globalThis.setTimeout(...args),
+  clearTimeout: (...args) => globalThis.clearTimeout(...args),
+  requestAnimationFrame: callback => globalThis.requestAnimationFrame(callback), formatTimer
+});
 
 const byokController = Byok.create({
   enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
@@ -279,7 +298,6 @@ const byokController = Byok.create({
   renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
   selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
   normalizeApiUsage, defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
-  setTranscribing: value => { state.isTranscribing = value; }, updateRecorderControls,
   polishTranscript: polishTranscriptWithAgent, toast
 });
 
@@ -496,32 +514,24 @@ async function callSystemText(instruction, project, kind) {
 
 async function transcribeWithSystem(blob, project) {
   if (SystemAI.isAudioTooLarge(blob.size)) {
-    state.isTranscribing = false;
-    state.audioChunks = [];
-    updateRecorderControls();
     toast(t('systemAi.audioTooLarge'));
     $('#recordStatus').textContent = t('systemAi.audioTooLarge');
-    return;
+    return '';
   }
-  state.isTranscribing = true;
-  updateRecorderControls();
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
   try {
-    let text = await callSystemApi('transcribe', { file: blob, prompt: t('systemAi.transcriptionPrompt') }, project, 'transcription');
+    let text = await callSystemApi('transcribe', {
+      file: blob, prompt: t('systemAi.transcriptionPrompt')
+    }, project, 'transcription');
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
-    const previous = $('#transcript').value.trim();
-    $('#transcript').value = previous ? `${previous}\n${text}` : text;
-    updateCharCount();
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
     setTranscriptionApiStatus(t('systemAi.transcriptionDone'), 'success');
+    return text;
   } catch (error) {
     $('#recordStatus').textContent = t(error.messageKey || 'systemAi.serviceError');
     setTranscriptionApiStatus(t(error.messageKey || 'systemAi.serviceError'), 'error');
-  } finally {
-    state.isTranscribing = false;
-    state.audioChunks = [];
-    updateRecorderControls();
+    return '';
   }
 }
 
@@ -942,279 +952,45 @@ function showQuestion() {
   $('#topicBadge').textContent = state.topic;
   $('#questionIndex').textContent = state.language==='en-US'?`Question ${state.index + 1} of ${state.questions.length}`:`第 ${state.index + 1} / ${state.questions.length} 題`;
   $('#transcript').value = ''; $('#charCount').textContent = state.language==='en-US'?'0 characters':'0 字';
-  state.seconds = 0; $('#timer').textContent = '00:00';
 }
 
-function resetRecorderForQuestion() {
-  discardApiRecording();
-  WakeLock.release();
-  if (state.recognition) { try { state.recognition.abort(); } catch {} }
-  state.discardAudio=true;if(state.mediaRecorder&&state.mediaRecorder.state!=='inactive'){try{state.mediaRecorder.stop();}catch{}}stopMediaStream();state.audioChunks=[];
-  state.isRecording=false; state.isPaused=false; clearInterval(state.timerId); state.timerId=null; state.seconds=0; state.recognition=null;
-  $('#timer').textContent='00:00'; if($('#transcript')) $('#transcript').value=''; updateRecorderControls();
-  $('#recordStatus').textContent=ui('點一下「繼續錄製」開始','Tap “Continue recording” to start');
+function resetRecorderForQuestion() { recordingController.reset({ announce: false }); }
+async function startRecording() { return recordingController.start(); }
+function pauseRecording() { return recordingController.pause(); }
+function stopRecording() { return recordingController.stop(); }
+function resumeRecording() { return recordingController.resume(); }
+function clearAnswer() {
+  if (confirm(t('answer.clearConfirm'))) resetRecording();
 }
-
-function setupRecognition() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) return null;
-  const recognition = new SpeechRecognition();
-  recognition.lang = CONFIG.languages[state.language].locale; recognition.continuous = true; recognition.interimResults = true;
-  let lastInterim = '';
-  recognition.onstart = () => { lastInterim=''; };
-  recognition.onresult = event => {
-    let interim = '';
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      if (event.results[i].isFinal) state.browserFinalText += event.results[i][0].transcript;
-      else interim += event.results[i][0].transcript;
-    }
-    lastInterim=interim;$('#transcript').value = state.browserFinalText + interim; updateCharCount();
-  };
-  recognition.onerror = e => {
-    if (e.error === 'aborted') return;
-    if (e.error === 'no-speech') { $('#recordStatus').textContent=ui('正在聽你說話⋯','Listening…'); return; }
-    toast(ui('語音辨識暫時中斷，請按「繼續錄製」','Speech recognition paused. Tap “Continue recording”.')); pauseRecording();
-  };
-  recognition.onend = () => {
-    if(state.recognition!==recognition)return;
-    if(lastInterim){state.browserFinalText+=lastInterim;lastInterim='';$('#transcript').value=state.browserFinalText;updateCharCount();}
-    if (!state.isRecording) return;
-    $('#recordStatus').textContent=ui('正在保持錄音連線⋯','Keeping the recording active…');
-    clearTimeout(state.recognitionRestartTimer);state.recognitionRestartTimer=setTimeout(() => {if(!state.isRecording||activeTranscriptionMode()!=='browser')return;try{const next=setupRecognition();if(!next)throw new Error('unsupported');state.recognition=next;next.start();$('#recordStatus').textContent=ui('正在聽你說話⋯','Listening…');}catch{pauseRecording();toast(ui('錄音已暫停，請再按一次繼續','Recording paused. Tap Continue again.'));}},180);
-  };
-  return recognition;
+function resetRecording() {
+  recordingController.reset();
+  $('#transcript').value = ''; updateCharCount();
 }
-
-function activeTranscriptionMode(){const project=getActiveProject();return project.provider==='builtin'?'browser':project.transcriptionMode||'browser';}
-let transcriptionQueue=Promise.resolve();
-function queueAudioTranscription(blob,project,shouldUpload=()=>true){const run=async()=>await shouldUpload()?transcribeAudioBlobV2(blob,project):undefined;transcriptionQueue=transcriptionQueue.then(run,run);return transcriptionQueue;}
-async function startApiRecording(){
-  const project=getActiveProject();if(project.provider!=='system'&&(!project.apiKey||!project.transcriptionEndpoint||!project.transcriptionModel)){toast(ui('請先在 AI 專案設定完成 Audio-to-Text API','Configure the Audio-to-Text API in AI project settings first'));return false;}
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast(ui('這個瀏覽器不支援音訊錄製','This browser does not support audio recording'));return false;}
-  return beginApiSegment(project);
+function updateRecorderControls() { return recordingController.render(); }
+function updateCharCount() {
+  $('#clearAnswerButton').textContent = t('answer.clear');
+  $('#clearAnswerButton').disabled = !$('#transcript').value.trim();
+  const count = $('#transcript').value.trim().length;
+  $('#charCount').textContent = state.language === 'en-US'
+    ? count + ' characters' : count + ' ' + String.fromCharCode(0x5b57);
 }
-let apiRecordingSession = RecordingSession.create();
-let apiCapture = null, apiStarting = null, apiGeneration = 0;
-const apiSegments = new Map();
-const apiUploadWaiters = new Set();
-
-function renderApiInterrupted() {
-  if (activeTranscriptionMode() !== 'api' || apiRecordingSession.status !== 'interrupted' || state.isRecording || document.visibilityState === 'hidden') return;
-  $('#recordStatus').textContent = t('recording.interrupted', { time: formatTimer(apiRecordingSession.totalSeconds) });
-}
-
-function flushApiSegments() {
-  if (document.visibilityState === 'hidden' || apiCapture) return;
-  for (const wake of apiUploadWaiters) wake();
-  apiUploadWaiters.clear();
-  const pending = RecordingSession.takePending(apiRecordingSession);
-  apiRecordingSession = pending.session;
-  const generation = apiGeneration;
-  for (const segment of pending.segments) {
-    const audio = apiSegments.get(segment.sequence);
-    apiSegments.delete(segment.sequence);
-    if (audio) queueAudioTranscription(audio.blob, audio.project, () => {
-      if (generation !== apiGeneration) return false;
-      if (document.visibilityState !== 'hidden') return true;
-      // Hold the queue in order until the next explicit Continue/Stop, or discard.
-      return new Promise(resolve => apiUploadWaiters.add(() => {
-        resolve(generation === apiGeneration && document.visibilityState !== 'hidden');
-      }));
-    })
-      .finally(renderApiInterrupted).catch(() => {});
-  }
-}
-
-function closeApiSegment(capture, action, stopRecorder = true) {
-  if (!capture || capture.discarded || capture !== apiCapture) return;
-  if (!capture.closed) {
-    capture.closed = true; capture.action = action;
-    const seconds = Math.max(0, state.seconds - capture.startSeconds);
-    apiRecordingSession = action === 'stop' ? RecordingSession.stop(apiRecordingSession, seconds)
-      : RecordingSession.interrupt(apiRecordingSession, seconds);
-    state.isRecording = false; state.isPaused = true;
-    clearInterval(state.timerId); state.timerId = null;
-    WakeLock.release();
-    if (stopRecorder && capture.recorder.state !== 'inactive') {
-      try { capture.recorder.stop(); } catch { finishApiSegment(capture); }
-    }
-    capture.stream.getTracks().forEach(track => track.stop());
-    updateRecorderControls();
-  } else if (action === 'stop') {
-    capture.action = action;
-    apiRecordingSession = RecordingSession.stop(apiRecordingSession);
-  }
-  return capture.finished;
-}
-
-function finishApiSegment(capture) {
-  if (capture.finalized) return;
-  if (!capture.closed && !capture.discarded) closeApiSegment(capture, 'interrupted', false);
-  capture.finalized = true;
-  capture.stream.getTracks().forEach(track => track.stop());
-  if (!capture.discarded && capture.generation === apiGeneration && capture.chunks.length) {
-    const type = capture.recorder.mimeType || capture.chunks[0]?.type || 'audio/webm';
-    apiSegments.set(capture.sequence, { blob: new Blob(capture.chunks, { type }), project: capture.project });
-  }
-  if (state.mediaRecorder === capture.recorder) state.mediaRecorder = null;
-  if (state.mediaStream === capture.stream) state.mediaStream = null;
-  if (apiCapture === capture) apiCapture = null;
-  capture.resolve();
-  if (!capture.discarded && capture.generation === apiGeneration) {
-    if (capture.action === 'pause' || capture.action === 'stop') flushApiSegments();
-    updateRecorderControls();
-  }
-}
-
-function interruptApiRecording() {
-  if (apiStarting) { apiStarting.cancelled = true; WakeLock.release(); }
-  if (apiCapture) closeApiSegment(apiCapture, 'interrupted');
-}
-
-function discardApiRecording() {
-  apiGeneration++;
-  if (apiStarting) apiStarting.cancelled = true;
-  apiStarting = null;
-  const capture = apiCapture;
-  if (capture) {
-    capture.discarded = true;
-    if (capture.recorder.state !== 'inactive') {
-      try { capture.recorder.stop(); } catch { finishApiSegment(capture); }
-    }
-    capture.stream.getTracks().forEach(track => track.stop());
-    if (state.mediaRecorder === capture.recorder) state.mediaRecorder = null;
-    if (state.mediaStream === capture.stream) state.mediaStream = null;
-    apiCapture = null;
-  }
-  apiSegments.clear(); apiRecordingSession = RecordingSession.create();
-  for (const wake of apiUploadWaiters) wake();
-  apiUploadWaiters.clear();
-}
-
-async function beginApiSegment(project) {
-  if (apiStarting || document.visibilityState === 'hidden') return false;
-  const ticket = { generation: apiGeneration, cancelled: false };
-  apiStarting = ticket; updateRecorderControls();
-  let stream;
-  try {
-    if (apiCapture) await apiCapture.finished;
-    if (ticket.cancelled || ticket.generation !== apiGeneration || document.visibilityState === 'hidden') return false;
-    flushApiSegments();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    if (ticket.cancelled || ticket.generation !== apiGeneration || document.visibilityState === 'hidden') {
-      stream.getTracks().forEach(track => track.stop()); return false;
-    }
-    const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(type => MediaRecorder.isTypeSupported?.(type)) || '';
-    const recorder = new MediaRecorder(stream, SystemAI.recorderOptions(mimeType));
-    const capture = { recorder, stream, project, chunks: [], startSeconds: state.seconds,
-      sequence: apiRecordingSession.segments.length + 1, generation: apiGeneration };
-    capture.finished = new Promise(resolve => { capture.resolve = resolve; });
-    apiCapture = capture; state.mediaStream = stream; state.mediaRecorder = recorder; state.audioChunks = capture.chunks;
-    recorder.ondataavailable = event => { if (!capture.discarded && event.data?.size) capture.chunks.push(event.data); };
-    recorder.onstop = () => finishApiSegment(capture);
-    recorder.onerror = () => { if (apiCapture === capture && !capture.closed) interruptApiRecording(); };
-    for (const track of stream.getAudioTracks()) {
-      for (const event of ['ended', 'mute']) track.addEventListener(event, () => {
-        if (apiCapture === capture && !capture.closed) interruptApiRecording();
-      });
-    }
-    recorder.start(500);
-    apiRecordingSession = RecordingSession.resume(apiRecordingSession);
-    WakeLock.acquire();
-    return true;
-  } catch (error) {
-    stream?.getTracks().forEach(track => track.stop());
-    if (ticket.generation === apiGeneration) {
-      if (apiCapture && apiCapture.stream === stream) { apiCapture.resolve(); apiCapture = null; state.mediaRecorder = null; state.mediaStream = null; }
-      $('#recordStatus').textContent = t('recording.startFailed');
-      toast(t('recording.startFailed')); WakeLock.release();
-    }
-    return false;
-  } finally {
-    if (apiStarting === ticket) apiStarting = null;
-    updateRecorderControls();
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') interruptApiRecording();
-  else renderApiInterrupted();
-});
-window.addEventListener('pagehide', interruptApiRecording);
-
-function stopMediaStream(){state.mediaStream?.getTracks().forEach(track=>track.stop());state.mediaStream=null;}
 async function polishTranscriptWithAgent(rawText,project){
   if(project.smartCorrection===false)return rawText;
   try{const instruction=`This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript. Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments. Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese. If the speaker switches languages within a sentence, keep that mixed-language structure. Do not add ideas, remove meaning, summarize, or change the speaker's style.\n\nRAW TRANSCRIPT:\n${rawText}`;const polished=(await callAgent(instruction,project,'polish')).trim();if(!polished)return rawText;const rawCjk=(rawText.match(/[\u3400-\u9fff]/g)||[]).length,polishedCjk=(polished.match(/[\u3400-\u9fff]/g)||[]).length,rawLatin=(rawText.match(/[A-Za-z]/g)||[]).length,polishedLatin=(polished.match(/[A-Za-z]/g)||[]).length;if((rawCjk>3&&polishedCjk<rawCjk*.8)||(rawLatin>8&&polishedLatin<rawLatin*.8)){toast(ui('偵測到 Agent 可能改變原語言，已保留 Audio API 原始逐字稿','The Agent may have changed the spoken language, so the original Audio API transcript was kept.'));return rawText;}return polished;}catch(e){if(e.systemHandled)return rawText;toast(`${ui('Agent 智慧校正失敗，保留原始轉錄','Agent cleanup failed; keeping the raw transcript')}: ${e.message}`);return rawText;}
 }
 async function transcribeAudioBlobV2(blob, project) {
-  return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem, {
-    appendTranscript(text) {
-      const previous = $('#transcript').value.trim();
-      $('#transcript').value = previous ? previous + '\n' + text : text;
-      updateCharCount();
-    },
-    clearChunks() { state.audioChunks = []; }
-  });
+  return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
 }
-async function startRecording() {
-  if (state.isRecording||apiStarting||(state.isTranscribing&&activeTranscriptionMode()!=='api')) return;
-  const mode=activeTranscriptionMode();
-  if(mode==='api'){const started=await startApiRecording();if(!started||apiRecordingSession.status!=='recording')return;}else{state.browserFinalText=$('#transcript').value;state.recognition = setupRecognition();if (!state.recognition) { toast(ui('這個瀏覽器不支援即時辨識，請改用 API 高品質轉錄','Live recognition is unavailable. Try API transcription.')); return; }try{state.recognition.start();}catch{return pauseRecording();}}
-  const scrollPosition=window.scrollY; state.isRecording = true; state.isPaused = false; WakeLock.acquire(); updateRecorderControls(); $('#recordStatus').textContent = mode==='api'?ui('正在錄製音訊，暫停後會自動轉錄','Recording audio. It will transcribe when paused.'):ui('正在聽你說話⋯','Listening…');
-  state.timerId = setInterval(() => { state.seconds++; $('#timer').textContent = formatTimer(state.seconds); }, 1000);requestAnimationFrame(()=>window.scrollTo({top:scrollPosition,behavior:'auto'}));
-}
-function pauseRecording() {
-  WakeLock.release();
-  if (!state.isRecording) return;
-  const mode=activeTranscriptionMode();
-  if(mode==='api')return closeApiSegment(apiCapture,'pause');
-  state.isRecording = false; clearInterval(state.timerId);clearTimeout(state.recognitionRestartTimer);state.recognitionRestartTimer=null; state.timerId = null;state.isPaused = true;updateRecorderControls();
-  if (state.recognition) { try { state.recognition.stop(); } catch {} }$('#recordStatus').textContent = ui('已暫停，可繼續錄製或重新開始','Paused. Continue recording or start over.');
-}
-function stopRecording() {
-  if(activeTranscriptionMode()!=='api')return pauseRecording();
-  WakeLock.release();
-  if(apiStarting)apiStarting.cancelled=true;
-  if(apiCapture)return closeApiSegment(apiCapture,'stop');
-  apiRecordingSession=RecordingSession.stop(apiRecordingSession);
-  flushApiSegments();
-  updateRecorderControls();
-}
-function resumeRecording() { return startRecording(); }
-function clearAnswer() { if (confirm(t('answer.clearConfirm'))) resetRecording(); }
-function resetRecording() {
-  discardApiRecording();
-  WakeLock.release();
-  clearTimeout(state.recognitionRestartTimer);state.recognitionRestartTimer=null;
-  if (state.recognition) { try { state.recognition.abort(); } catch {} }
-  state.discardAudio=true;if(state.mediaRecorder&&state.mediaRecorder.state!=='inactive'){try{state.mediaRecorder.stop();}catch{}}stopMediaStream();state.audioChunks=[];
-  state.isRecording = false; state.isPaused = false; state.browserFinalText=''; clearInterval(state.timerId); state.timerId = null; state.seconds = 0;
-  $('#timer').textContent = '00:00'; $('#transcript').value = ''; updateCharCount(); updateRecorderControls();
-  $('#recordStatus').textContent = ui('內容已清除，點「繼續錄製」重新開始','Cleared. Tap “Continue recording” to start again.'); toast(ui('錄音與逐字稿已清除','Recording and transcript cleared'));
-}
-function updateRecorderControls() {
-  $('#recordVisual').classList.toggle('recording', state.isRecording);
-  $('#recordVisual').classList.toggle('paused', state.isPaused && !state.isRecording);
-  $('#recordVisual').classList.toggle('transcribing',state.isTranscribing);
-  $('#resumeRecordButton').disabled = state.isRecording||Boolean(apiStarting)||(state.isTranscribing&&activeTranscriptionMode()!=='api');
-  $('#pauseRecordButton').disabled = !state.isRecording;
-  $('#restartRecordButton').disabled=state.isTranscribing&&activeTranscriptionMode()!=='api';
-  $('#stopRecordButton').classList.toggle('hidden', activeTranscriptionMode()!=='api'||apiRecordingSession.status!=='interrupted');
-  $('#stopRecordButton').textContent = t('recording.finish');
-  $('#stopRecordButton').onclick = stopRecording;
-  renderApiInterrupted();
-}
-function updateCharCount() { $('#clearAnswerButton').textContent = t('answer.clear'); $('#clearAnswerButton').disabled = !$('#transcript').value.trim(); const n=$('#transcript').value.trim().length; $('#charCount').textContent = state.language==='en-US'?`${n} characters`:`${n} 字`; }
 
 async function analyzeAnswer() {
   const text = $('#transcript').value.trim();
   const manuscriptTitle=$('#manuscriptTitleInput').value.trim();
+  const recording = recordingController.getStatus();
   if(state.practiceMode==='manuscript'&&!manuscriptTitle){toast(ui('請先輸入演講標題，方便日後找到這筆紀錄','Enter a speech title so you can find this record later'));$('#manuscriptTitleInput').focus();return;}
-  if(state.isTranscribing){toast(ui('請等待 API 完成轉錄','Please wait for API transcription to finish'));return;}
-  if(state.isRecording&&activeTranscriptionMode()==='api'){pauseRecording();toast(ui('正在轉錄，完成後請再按一次分析','Transcribing now. Tap Analyze again when it finishes.'));return;}
+  if(recording.isTranscribing){toast(ui('請等待 API 完成轉錄','Please wait for API transcription to finish'));return;}
+  if(recording.isRecording&&activeTranscriptionMode()==='api'){pauseRecording();toast(ui('正在轉錄，完成後請再按一次分析','Transcribing now. Tap Analyze again when it finishes.'));return;}
   if (text.length < 15) { toast('回答再多一點，至少 15 個字才能分析'); return; }
-  if (state.isRecording) stopRecording();
+  if (recording.isRecording) stopRecording();
   const requestContext = practiceScriptActions.capture(null);
   $('#analyzeButton').textContent = ui('分析中⋯','Analyzing…'); $('#analyzeButton').disabled = true;
   let result; try { result = await aiProvider.analyze(text); } catch(e) { toast(`${ui('Agent 分析失敗','Agent analysis failed')}: ${e.message}`); $('#analyzeButton').textContent=analysisButtonLabel(); $('#analyzeButton').disabled=false; return; }
@@ -1305,7 +1081,7 @@ function changePracticeLanguage(language,{announce=false,persistLanguage=true}={
   $('#languageSelect').value=state.language;
   I18n.setLocale(state.language);
   window.tableTopicsCloud?.refreshUi?.();
-  if(state.isRecording)pauseRecording();
+  if (recordingController.getStatus().isRecording) pauseRecording();
   updateTodayLabel();renderSuggestions();updateStats();renderHistory();renderCalendar();renderReviewPage();renderGuide();applyUiLanguage();
   if(announce)toast(ui('練習語言已切換','Practice language changed'));
 }
@@ -1699,6 +1475,7 @@ function initReviewLibrary(){const refresh=()=>{state.libraryPage=1;state.librar
 
 function init() {
   recoveryNotice.initialize();
+  recordingController.initialize();
   initSystemAi();
   initTranslate();
   ensureDataSchema();
@@ -1736,8 +1513,9 @@ function init() {
   $('#topicInput').onkeydown = e => { if (e.key === 'Enter') generatePractice(); };
   $('#randomTopicButton').onclick = () => { const topics = CONFIG.languages[state.language].topics; $('#topicInput').value = topics[Math.floor(Math.random() * topics.length)]; };
   $('#languageSelect').onchange = e => changePracticeLanguage(e.target.value,{announce:true});
-  $('#resumeRecordButton').onclick = resumeRecording; $('#pauseRecordButton').onclick = pauseRecording; $('#restartRecordButton').onclick = resetRecording; $('#clearAnswerButton').onclick = clearAnswer;
-  $('#transcript').oninput = updateCharCount;$('#manuscriptTitleInput').oninput=e=>{state.modeDrafts.manuscript.title=e.target.value;}; $('#analyzeButton').onclick = analyzeAnswer; updateRecorderControls();
+  $('#clearAnswerButton').onclick = clearAnswer;
+  $('#transcript').oninput = updateCharCount; $('#manuscriptTitleInput').oninput = e => { state.modeDrafts.manuscript.title = e.target.value; };
+  $('#analyzeButton').onclick = analyzeAnswer;
   $('#retryButton').onclick = () => { $('#feedbackPanel').classList.add('hidden'); $('#transcript').value = ''; updateCharCount(); $('#practicePanel').scrollIntoView({behavior:'smooth'}); };
   $('#nextButton').onclick = nextQuestion;
   $('#regenerateButton').onclick = async e => { e.preventDefault(); const button=$('#regenerateButton'); const card=$('.question-card'); if(button.disabled)return; button.disabled=true;card.classList.add('is-loading');pauseRecording();try{const newQuestion=(await aiProvider.generateQuestions(state.topic,state.language,1))[0];state.questions[state.index]=newQuestion;showQuestion();$('#feedbackPanel').classList.add('hidden');requestAnimationFrame(()=>$('#practicePanel').scrollIntoView({behavior:'smooth',block:'start'}));toast('已換一個新題目，錄音已重置');}catch(err){toast(`換題失敗：${err.message}`);}finally{button.disabled=false;card.classList.remove('is-loading');} };

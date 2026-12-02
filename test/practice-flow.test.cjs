@@ -23,21 +23,20 @@ test('clearing an analyzed answer requires confirmation and preserves history an
   await complete(b);
   const before = snapshot(b);
   const feedback = b.get('#coachReport').innerHTML;
-  b.run('state.seconds = 42; state.audioChunks = ["recorded audio"];');
   b.context.confirm = message => {
     assert.equal(message, 'Clear this answer? Your analyzed results will remain in your practice history.');
     return false;
   };
   b.run('clearAnswer()');
   assert.equal(b.get('#transcript').value, answer);
-  assert.equal(b.run('state.seconds'), 42);
-  assert.equal(b.run('state.audioChunks.length'), 1);
+  assert.equal(b.run('recordingController.getStatus().isTranscribing'), false);
+  assert.equal(b.run('recordingController.getStatus().capture'), 'idle');
   b.context.confirm = () => true;
   b.run('clearAnswer()');
   assert.equal(b.get('#transcript').value, '');
   assert.equal(b.get('#clearAnswerButton').disabled, true);
-  assert.equal(b.run('state.seconds'), 0);
-  assert.equal(b.run('state.audioChunks.length'), 0);
+  assert.equal(b.run('recordingController.getStatus().isTranscribing'), false);
+  assert.equal(b.run('recordingController.getStatus().capture'), 'idle');
   assert.deepEqual(snapshot(b), before);
   assert.equal(b.get('#coachReport').innerHTML, feedback);
   assert.equal(b.get('#feedbackPanel').classList.contains('hidden'), false);

@@ -34,6 +34,7 @@ require('./system-ai-integration.test.cjs');
 require('./wake-lock.test.cjs');
 require('./recording-integration.test.cjs');
 require('./recording-session.test.cjs');
+require('./recording-controller.test.cjs');
 require('./practice-flow.test.cjs');
 require('./practice-stats.test.cjs');
 require('./practice-data.test.cjs');
