@@ -15,11 +15,7 @@ const AI_CONFIG_KEY = 'tableTopicsAIProjects.v1';
 const UI_LANGUAGE_KEY = 'tableTopicsLanguage.v1';
 const SPEECH_SETTINGS_KEY = 'tableTopicsSpeechSettings.v1';
 const ENABLE_BYOK = false;
-let systemBalance = null;
-let systemIdentity = null;
-let systemCreditExhausted = false;
-let systemUiReady = false;
-let systemBalanceRevision = 0;
+let systemAiUiController = null;
 let feedbackController = null;
 let navigationController = null, translateController = null;
 const VERSION_HISTORY = [
@@ -46,7 +42,7 @@ function applyUiLanguage() {
   I18n.setLocale(state.language);
   I18n.apply();
   updateCharCount();
-  if (systemUiReady) refreshSystemAiUi();
+  systemAiUiController?.render();
   feedbackController?.render();
   translateController?.refresh();
 }
@@ -317,7 +313,7 @@ const byokController = Byok.create({
 function getActiveProject() {
   const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
   return byokController.getActiveProject(current,
-    Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemCreditExhausted);
+    Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemAiUiController?.isExhausted());
 }
 function managedProject(provider) {
   const id = `managed_${provider}`;
@@ -343,30 +339,14 @@ function initSystemAi() {
   tokenController.initialize();
   byokController.initialize();
   window.addEventListener('tabletopics:auth', refreshSystemAiUi);
-  systemUiReady = true;
+  systemAiUiController.initialize();
   refreshSystemAiUi();
 }
 
 function refreshSystemAiUi() {
-  if (!systemUiReady) return;
-  const identity = window.tableTopicsCloud?.getUserId?.() || null;
-  const changedIdentity = identity !== systemIdentity;
-  if (changedIdentity) {
-    translateController?.invalidate();
-    systemIdentity = identity;
-    systemBalance = null;
-    systemCreditExhausted = false;
-    systemBalanceRevision++;
-    tokenController.resetForOwner(identity);
-  }
-  const signedIn = Boolean(window.tableTopicsCloud?.isSignedIn?.());
-  $('#systemAiNoticeText').textContent = t(!signedIn ? 'systemAi.signInHint' : systemCreditExhausted ? 'systemAi.creditExhausted' : 'systemAi.ready');
-  $('#systemAiSigninButton').textContent = t('systemAi.signInButton');
-  $('#systemAiSigninButton').classList.toggle('hidden', signedIn);
-  renderSystemBalance();
+  systemAiUiController?.render();
   tokenController.render();
   byokController.refreshManagedSettings(renderManagedProjectSettings);
-  if (changedIdentity && signedIn) { void refreshSystemBalance(); void tokenController.refresh(); }
 }
 
 function systemAiClient(owner) {
@@ -386,23 +366,28 @@ const tokenController = TokenUI.createTokenController({
   onSignIn: () => { $('#tokenDialog').close(); $('#accountButton').click(); },
   onExchanged: refreshSystemBalance
 });
-async function refreshSystemBalance() {
-  const owner = window.tableTopicsCloud?.getUserId?.();
-  if (!owner) return;
-  const revision = ++systemBalanceRevision;
-  try {
-    const balance = await systemAiClient(owner).balance();
-    if (owner !== window.tableTopicsCloud?.getUserId?.() || revision !== systemBalanceRevision) return;
-    systemBalance = balance;
-    systemCreditExhausted = balance.exhausted;
-    refreshSystemAiUi();
-  } catch (error) {
-    if (owner === window.tableTopicsCloud?.getUserId?.() && revision === systemBalanceRevision && error.code === 'unauthorized') {
-      toast(t('systemAi.signInAgain'));
-      $('#systemAiSigninButton').classList.remove('hidden');
-    }
+systemAiUiController = SystemAIUI.createSystemAiUiController({
+  getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
+  isSignedIn: () => Boolean(window.tableTopicsCloud?.isSignedIn?.()),
+  fetchBalance: owner => systemAiClient(owner).balance(),
+  renderNotice: ({ signedIn, exhausted }) => {
+    $('#systemAiNoticeText').textContent = t(!signedIn ? 'systemAi.signInHint'
+      : exhausted ? 'systemAi.creditExhausted' : 'systemAi.ready');
+    $('#systemAiSigninButton').textContent = t('systemAi.signInButton');
+    $('#systemAiSigninButton').classList.toggle('hidden', signedIn);
+  },
+  renderBalance: renderSystemBalance,
+  onOwnerChange: owner => {
+    translateController?.invalidate();
+    tokenController.resetForOwner(owner);
+    if (owner && window.tableTopicsCloud?.isSignedIn?.()) void tokenController.refresh();
+  },
+  onUnauthorized: () => {
+    toast(t('systemAi.signInAgain'));
+    $('#systemAiSigninButton').classList.remove('hidden');
   }
-}
+});
+function refreshSystemBalance() { return systemAiUiController.refresh(); }
 
 async function openApiUsage() {
   closeSettingsMenu();
@@ -450,9 +435,9 @@ function syncManagedTranscriptionPicker() {
   setTranscriptionApiStatus(t(mode === 'api' ? 'systemAi.transcriptionReady' : 'systemAi.browserMode'));
 }
 
-function renderSystemBalance() {
-  $('#systemAiBalance').textContent = systemBalance
-    ? t('systemAi.balance', { spent: Number(systemBalance.spent).toFixed(4), credit: Number(systemBalance.credit).toFixed(4) })
+function renderSystemBalance(balance) {
+  $('#systemAiBalance').textContent = balance
+    ? t('systemAi.balance', { spent: Number(balance.spent).toFixed(4), credit: Number(balance.credit).toFixed(4) })
     : t('systemAi.balanceUnknown');
 }
 
@@ -462,10 +447,7 @@ function recordSystemUsage(project, data, kind, startedAt, expectedOwner) {
     projectName: t('systemAi.name'), provider: 'system', model: t('systemAi.serverModel'), kind, status: 'success', error: '',
     ...tokens, audioSeconds: Number(data.usage.audioSeconds) || 0, inputRate: 0, outputRate: 0,
     estimatedCost: data.cost, priced: true, durationMs: Date.now() - startedAt });
-  if (expectedOwner === undefined || expectedOwner === window.tableTopicsCloud?.getUserId?.()) {
-    systemBalance = data.balance || null;
-    systemBalanceRevision++;
-  }
+  systemAiUiController.recordUsage(data.balance, expectedOwner ?? window.tableTopicsCloud?.getUserId?.());
   renderApiUsageDashboard();
 }
 
@@ -513,8 +495,7 @@ async function callSystemText(instruction, project, kind) {
 
 function handleSystemApiError(error) {
   if (error.fallbackToBuiltin) {
-    systemBalanceRevision++;
-    systemCreditExhausted = true;
+    systemAiUiController.markExhausted(window.tableTopicsCloud?.getUserId?.() || null);
     refreshSystemAiUi();
   }
   error.message = t(error.messageKey || 'systemAi.networkError');
@@ -602,12 +583,12 @@ function renderSystemUsageDashboard() {
   const intro = $('#apiUsageDialog .dialog-intro');
   if (intro) intro.textContent = t('systemAi.usageIntro');
   $('.api-ledger-note').textContent = t('systemAi.ledgerNote');
-  renderSystemBalance();
+  renderSystemBalance(systemAiUiController.getBalance());
 }
 function extractJson(text) { return CoachParsing.extractJson(text); }
 function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage);}
 async function callAgent(instruction, project = getActiveProject(), kind = 'agent') {
-  return byokController.callAgent(instruction, project, kind, systemCreditExhausted);
+  return byokController.callAgent(instruction, project, kind, systemAiUiController.isExhausted());
 }
 const aiProvider = {
   async generateQuestions(topic, language, count=3) {

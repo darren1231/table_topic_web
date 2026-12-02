@@ -169,5 +169,6 @@ test('new system UI uses text nodes and new message keys exist in every locale',
     }
   }
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  assert.ok(html.indexOf('src="system-ai-ui.js"') < html.indexOf('src="app.js"'));
   assert.ok(html.indexOf('src="system-ai.js"') < html.indexOf('src="app.js"'));
 });
