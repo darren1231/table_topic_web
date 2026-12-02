@@ -784,17 +784,17 @@ function toggleReviewCard(result, index, input) {
     const pair = result.comparisons[index];
     const history = saved.history.find(item => item.id === historyId);
     const now = new Date().toISOString();
-    const outcome = practiceRepository.addReviewCard({
-      id, sourceHistoryId: historyId, comparisonIndex: index,
-      language: history?.language || state.language,
+    const outcome = practiceRepository.addReviewCard(ReviewCards.createCardDraft({
+      id, sourceType: 'script', language: history?.language || state.language,
       topic: history?.topic || state.topic, question: history?.question || '',
       label: pair.label || '', before: pair.before || '', after: pair.after || '',
-      isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
-      grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
-      grammarExample: pair.grammarExample || '', tags: [], createdAt: now,
-      updatedAt: now, dueAt: now, intervalDays: 0, easeFactor: 2.3,
-      repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null, status: 'active'
-    });
+      extra: { sourceHistoryId: historyId, comparisonIndex: index,
+        isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
+        grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
+        grammarExample: pair.grammarExample || '', tags: [], createdAt: now,
+        updatedAt: now, dueAt: now, intervalDays: 0, easeFactor: 2.3,
+        repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null, status: 'active' }
+    }));
     if (outcome.status === 'added') toast(ui('已加入今日複習', 'Added to today’s review'));
   }
   if (!input.checked && existing) {

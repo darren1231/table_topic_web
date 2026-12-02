@@ -1,7 +1,8 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.TranslationCoach = factory();
-})(globalThis, function () {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./review-cards.js'));
+  } else root.TranslationCoach = factory(root.ReviewCards);
+})(globalThis, function (reviewCards) {
   const languages = new Set(['zh-TW', 'en-US', 'ja-JP', 'ar']);
   const styles = new Set(['formal', 'conversational', 'concise']);
   const points = value => [...value].length;
@@ -32,9 +33,11 @@
     if (!languages.has(targetLanguage) || !languages.has(explanationLocale) || !styles.has(variant?.style)) {
       throw new TypeError('Invalid translation card');
     }
-    return { id: makeId(), sourceType: 'translation', language: targetLanguage, topic, question,
-      label: variant.style, before: sourceText.trim(), after: variant.text.trim(), translationStyle: variant.style,
-      translationNote: variant.note.trim(), explanationLanguage: explanationLocale };
+    return reviewCards.createCardDraft({ id: makeId(), sourceType: 'translation',
+      language: targetLanguage, topic, question, label: variant.style,
+      before: sourceText.trim(), after: variant.text.trim(),
+      extra: { translationStyle: variant.style, translationNote: variant.note.trim(),
+        explanationLanguage: explanationLocale } });
   }
 
   return { validateResult, createCardDraft };

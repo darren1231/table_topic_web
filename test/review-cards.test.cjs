@@ -38,6 +38,15 @@ test('mastery keeps its existing weighting and clamps the resulting percentage',
     [{ repetitions: -10, intervalDays: -10 }, 0]]) assert.equal(api().cardMastery(card), expected);
 });
 
+test('shared card draft builder preserves common fields and caller metadata', () => {
+  const draft = api().createCardDraft({ id: 'card-1', sourceType: 'script', language: 'ja-JP',
+    topic: 'Travel', question: 'How to ask?', label: 'Natural', before: '原文', after: '訳文',
+    extra: { sourceHistoryId: 'history-1', grammarIssue: 'Agreement' } });
+  assert.deepEqual(draft, { id: 'card-1', sourceType: 'script', language: 'ja-JP', topic: 'Travel',
+    question: 'How to ask?', label: 'Natural', before: '原文', after: '訳文',
+    sourceHistoryId: 'history-1', grammarIssue: 'Agreement' });
+});
+
 test('review status labels call the supplied UI translator only for the selected label', () => {
   const calls = [];
   const ui = (zh, en) => { calls.push([zh, en]); return en; };

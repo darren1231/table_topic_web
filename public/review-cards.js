@@ -3,6 +3,10 @@
   else root.ReviewCards=factory(root.PracticeStats);
 })(typeof globalThis!=='undefined'?globalThis:this,function(PracticeStats){
   const { localDateKey } = PracticeStats;
+  function createCardDraft({ id, sourceType, language, topic, question, label, before, after,
+    extra = {} }) {
+    return { id, sourceType, language, topic, question, label, before, after, ...extra };
+  }
   function dueCards(reviewCards,reviewLanguage,getNow){const now=getNow();return reviewCards.filter(c=>c.status==='active'&&new Date(c.dueAt).getTime()<=now&&(reviewLanguage==='all'||c.language===reviewLanguage)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt));}
   function cardMastery(card){return Math.max(0,Math.min(100,Math.round(Math.min(1,(card.repetitions||0)/6)*70+Math.min(1,(card.intervalDays||0)/30)*30)));}
   function filteredLibraryCards(reviewCards, state) {
@@ -43,5 +47,6 @@
   function rateReview(card,rating,getNow){const before=card.intervalDays||0;let days=0;if(rating==='again'){card.repetitions=0;card.lapses=(card.lapses||0)+1;card.easeFactor=Math.max(1.3,(card.easeFactor||2.3)-.2);card.dueAt=new Date(getNow()+10*60000).toISOString();}else{card.repetitions=(card.repetitions||0)+1;if(rating==='hard'){days=Math.max(1,Math.round(Math.max(1,before)*1.2));card.easeFactor=Math.max(1.3,(card.easeFactor||2.3)-.1);}if(rating==='good'){days=card.repetitions===1?1:card.repetitions===2?3:Math.max(4,Math.round(before*2.3));}if(rating==='easy'){days=card.repetitions===1?4:Math.max(7,Math.round(Math.max(1,before)*3.2));card.easeFactor=Math.min(3,(card.easeFactor||2.3)+.15);}card.intervalDays=days;card.dueAt=new Date(getNow()+days*86400000).toISOString();}card.lastRating=rating;card.lastReviewedAt=new Date(getNow()).toISOString();card.updatedAt=card.lastReviewedAt;return before;}
   function bulkSetStatus(reviewCards,ids,status,getNow){const cards=reviewCards.filter(card=>ids.includes(card.id));cards.forEach(card=>{card.status=status;delete card.deletedAt;delete card.previousStatus;card.updatedAt=new Date(getNow()).toISOString();});}
   function bulkSetDueDate(reviewCards,selectedIds,value,getNow){const due=new Date(`${value}T09:00:00`);reviewCards.filter(card=>selectedIds.has(card.id)&&card.status!=='trashed').forEach(card=>{card.dueAt=due.toISOString();card.updatedAt=new Date(getNow()).toISOString();});}
-  return { dueCards, cardMastery, filteredLibraryCards, reviewStatusLabel, rateReview, bulkSetStatus, bulkSetDueDate };
+  return { createCardDraft, dueCards, cardMastery, filteredLibraryCards, reviewStatusLabel,
+    rateReview, bulkSetStatus, bulkSetDueDate };
 });
