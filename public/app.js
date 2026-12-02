@@ -318,7 +318,6 @@ coachController = CoachSystem.createCoachSystem({
   extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
   ui, toast
 });
-const aiProvider = coachController;
 
 function getActiveProject() {
   const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
@@ -904,7 +903,14 @@ async function generatePractice() {
   if (!topic) { toast('先寫下一個今天想聊的主題'); $('#topicInput').focus(); return; }
   state.topic = topic; state.index = 0;
   $('#generateButton').textContent = ui('正在想題目⋯','Creating questions…'); $('#generateButton').disabled = true;
-  try { state.questions = await aiProvider.generateQuestions(topic, state.language, CONFIG.dailyGoal); } catch(e) { toast(`${ui('Agent 出題失敗','Agent question generation failed')}: ${e.message}`); $('#generateButton').innerHTML = `${ui('產生題目','Generate questions')} <span>→</span>`; $('#generateButton').disabled=false; return; }
+  try {
+    state.questions = await coachController.generateQuestions(topic, state.language, CONFIG.dailyGoal);
+  } catch (error) {
+    toast(`${ui('Agent 出題失敗','Agent question generation failed')}: ${error.message}`);
+    $('#generateButton').innerHTML = `${ui('產生題目','Generate questions')} <span>→</span>`;
+    $('#generateButton').disabled = false;
+    return;
+  }
   $('#generateButton').innerHTML = `${ui('產生題目','Generate questions')} <span>→</span>`; $('#generateButton').disabled = false;
   showQuestion(); $('#practicePanel').classList.remove('hidden'); $('#feedbackPanel').classList.add('hidden');
   $('#practicePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -953,7 +959,15 @@ async function analyzeAnswer() {
   if (recording.isRecording) stopRecording();
   const requestContext = practiceScriptActions.capture(null);
   $('#analyzeButton').textContent = ui('分析中⋯','Analyzing…'); $('#analyzeButton').disabled = true;
-  let result; try { result = await aiProvider.analyze(text); } catch(e) { toast(`${ui('Agent 分析失敗','Agent analysis failed')}: ${e.message}`); $('#analyzeButton').textContent=analysisButtonLabel(); $('#analyzeButton').disabled=false; return; }
+  let result;
+  try {
+    result = await coachController.analyze(text);
+  } catch (error) {
+    toast(`${ui('Agent 分析失敗','Agent analysis failed')}: ${error.message}`);
+    $('#analyzeButton').textContent = analysisButtonLabel();
+    $('#analyzeButton').disabled = false;
+    return;
+  }
   $('#analyzeButton').textContent = analysisButtonLabel(); $('#analyzeButton').disabled = false;
   if (practiceScriptActions.discardIfStale(requestContext)) return;
   $('#overallScore').textContent = result.overall;
@@ -1146,7 +1160,32 @@ function init() {
   $('#analyzeButton').onclick = analyzeAnswer;
   $('#retryButton').onclick = () => { $('#feedbackPanel').classList.add('hidden'); $('#transcript').value = ''; updateCharCount(); $('#practicePanel').scrollIntoView({behavior:'smooth'}); };
   $('#nextButton').onclick = nextQuestion;
-  $('#regenerateButton').onclick = async e => { e.preventDefault(); const button=$('#regenerateButton'); const card=$('.question-card'); if(button.disabled)return; button.disabled=true;card.classList.add('is-loading');pauseRecording();try{const newQuestion=(await aiProvider.generateQuestions(state.topic,state.language,1))[0];state.questions[state.index]=newQuestion;showQuestion();$('#feedbackPanel').classList.add('hidden');requestAnimationFrame(()=>$('#practicePanel').scrollIntoView({behavior:'smooth',block:'start'}));toast('已換一個新題目，錄音已重置');}catch(err){toast(`換題失敗：${err.message}`);}finally{button.disabled=false;card.classList.remove('is-loading');} };
+  $('#regenerateButton').onclick = async event => {
+    event.preventDefault();
+    const button = $('#regenerateButton');
+    const card = $('.question-card');
+    if (button.disabled) return;
+    button.disabled = true;
+    card.classList.add('is-loading');
+    pauseRecording();
+    try {
+      const newQuestion = (await coachController.generateQuestions(
+        state.topic, state.language, 1))[0];
+      state.questions[state.index] = newQuestion;
+      showQuestion();
+      $('#feedbackPanel').classList.add('hidden');
+      requestAnimationFrame(() => $('#practicePanel').scrollIntoView({
+        behavior: 'smooth', block: 'start'
+      }));
+      toast('已換一個新題目，錄音已重置');
+    } catch (error) {
+      toast(`換題失敗：${error.message}`);
+    } finally {
+      button.disabled = false;
+      card.classList.remove('is-loading');
+    }
+  };
+
   $('#copyRawResponseButton').onclick=async()=>{try{await navigator.clipboard.writeText($('#rawAgentResponse').textContent);toast('已複製 Agent 原始回覆');}catch{toast('複製失敗，請手動選取文字');}};
   $('#clearHistoryButton').onclick = () => {
     if (confirm('確定要清除所有練習紀錄嗎？')) { practiceRepository.clearHistory(); renderHistory(); updateStats(); }
