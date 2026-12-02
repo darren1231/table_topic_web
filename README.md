@@ -80,6 +80,7 @@
 | `public/system-ai-ui.js` | 管理系統 AI 的帳號身分、額度狀態、餘額刷新與畫面呈現。 |
 | `public/coach-system.js` | 組裝教練提示詞並協調內建教練、系統 AI 與 BYOK，含逐字稿語言漂移保護。 |
 | `public/speech-controller.js` | 封裝朗讀語音選擇、分段佇列、播放控制及 speech 設定持久化。 |
+| `public/practice-stats-ui.js` | 管理日曆、趨勢圖、語言篩選與月份導覽的畫面狀態。 |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
 | `public/review-ui.js` | 管理複習頁與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |

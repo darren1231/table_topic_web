@@ -103,16 +103,33 @@ test('calendar history filtering preserves stored order and returns all or match
   assert.deepEqual(api().filteredHistory(history, 'ar'), []);
 });
 
+test('trend SVG calculation is pure, escapes labels and restricts series classes', () => {
+  const svg = api().trendSvg([{ date: '2026-11-01', score: 75 }], [{
+    label: '<img src=x onerror=alert(1)>', className: 'series-overall injected', value: entry => entry.score
+  }]);
+  assert.ok(svg.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(svg.includes('class="chart-series "'));
+  assert.ok(!svg.includes('<img'));
+  assert.ok(svg.includes('75'));
+  const safe = api().trendSvg([{ date: '2026-11-01', score: 75 }], [{
+    label: 'Overall', className: 'series-overall', value: entry => entry.score
+  }]);
+  assert.ok(safe.includes('class="chart-series series-overall"'));
+});
+
 test('app adapters read current history and current filter state after changes', () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
-  b.mutate(`saved.history = ${JSON.stringify(history)}; state.trendLanguage = 'en-US'; state.trendPeriod = '2'; state.calendarLanguage = 'zh-TW';`);
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(trendEntries().map(entry => entry.id))')), ['middle-en', 'newest']);
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(filteredHistory().map(entry => entry.id))')), ['middle-zh']);
-  b.mutate("state.trendLanguage = 'zh-TW'; state.calendarLanguage = 'all'; saved.history = saved.history.slice(1);");
-  assert.deepEqual(JSON.parse(b.run('JSON.stringify(trendEntries().map(entry => entry.id))')), ['middle-zh']);
-  assert.equal(b.run('filteredHistory().length'), 3);
-  assert.equal(b.run('filteredHistory("en-US").length'), 2);
+  b.mutate(`saved.history = ${JSON.stringify(history)};`);
+  b.run("practiceStatsController.selectTrendLanguage('en-US'); practiceStatsController.setTrendPeriod('2');");
+  b.run("practiceStatsController.setCalendarLanguage('zh-TW');");
+  assert.deepEqual(JSON.parse(b.run('JSON.stringify(practiceStatsController.getTrendEntries().map(entry => entry.id))')), ['middle-en', 'newest']);
+  assert.match(b.get('#calendarStats').innerHTML, />1<.*>1</s);
+  b.mutate('saved.history = saved.history.slice(1);');
+  b.run("practiceStatsController.selectTrendLanguage('zh-TW'); practiceStatsController.setCalendarLanguage('all');");
+  assert.deepEqual(JSON.parse(b.run('JSON.stringify(practiceStatsController.getTrendEntries().map(entry => entry.id))')), ['middle-zh']);
+  assert.equal(b.run('practiceStatsController.getTrendEntries().length'), 1);
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
   assert.ok(html.includes('src="practice-stats.js"'));
-  assert.ok(html.indexOf('src="practice-stats.js"') < html.indexOf('src="app.js"'));
+  assert.ok(html.includes('src="practice-stats-ui.js"'));
+  assert.ok(html.indexOf('src="practice-stats-ui.js"') < html.indexOf('src="app.js"'));
 });

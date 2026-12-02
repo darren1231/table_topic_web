@@ -79,7 +79,8 @@ storyDetail(0);");
   await safeHtml(b.get('#historyList').innerHTML);
   await safeHtml(b.get('#historyDetailContent').innerHTML);
   await safeHtml(b.get('#historyCoachReport').innerHTML);
-  b.run(`practiceRepository.legacy.withDraft(saved => {saved.history[0].date='2026-11-10';}); openDayDetail('2026-11-10',document.createElement('button'));`);
+  b.run(`practiceRepository.legacy.withDraft(saved => {saved.history[0].date='2026-11-10';});`+
+    ` practiceStatsController.openDayDetail('2026-11-10', {classList:{add(){}}});`);
   await safeHtml(b.get('#dayDetailContent').innerHTML);
   assert.ok(!b.get('#historyDetailContent').innerHTML.includes('Infinity'));
 });
@@ -143,7 +144,7 @@ Infinity\",fluency:payload}}];}); state.trendPeriod=\"all\"; renderScoreTrends()
     await safeHtml(b.get(`#${id}`).innerHTML);
     assert.ok(!/\b(?:Infinity|NaN)\b/.test(b.get(`#${id}`).innerHTML));
   }
-  await safeHtml(b.run('trendSvg(saved.history,[{label:payload,className:"series-overall malicious-class",value:()=>payload}])'));
+  await safeHtml(b.run('PracticeStats.trendSvg(saved.history,[{label:payload,className:"series-overall malicious-class",value:()=>payload}])'));
 });
 
 test('malicious backup data remains inert after import and a fresh app reload', async () => {

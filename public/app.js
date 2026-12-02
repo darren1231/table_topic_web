@@ -113,8 +113,6 @@ let state = {
   topic: '', questions: [], index: 0,
   currentHistoryId: null,
   currentView: 'practice',
-  calendarMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  calendarLanguage: 'all', trendLanguage: 'all', trendPeriod: '10',
 };
 const practiceRepository = PracticeRepository.create({
   load: () => dataRecovery.read(CONFIG.storageKey, { validate: PracticeData.validateStartupPractice,
@@ -147,6 +145,13 @@ const reviewController = ReviewUI.createReviewController({ document,
   getLocale: () => state.language, localDateKey,
   formatDate: PracticeDisplay.formatDate, escapeHtml, finiteNumber,
   safeClass, safeDataId });
+const practiceStatsController = PracticeStatsUI.createPracticeStatsController({ document,
+  stats: PracticeStats, getHistory: () => practiceRepository.getReadOnlySnapshot().history,
+  getLocale: () => state.language, ui, escapeHtml, finiteNumber,
+  calculateStreaks: history => PracticeStats.calculateStreaks(history),
+  localDateKey, safeDataId, now: () => new Date(Date.now()),
+  startPractice: mode => startPracticeFlow(mode),
+  openHistory: index => openHistoryDetail(index) });
 
 function shuffle(items) { return BuiltinCoach.shuffle(items); }
 function localDateKey(date = new Date()) { return PracticeStats.localDateKey(date); }
@@ -218,15 +223,7 @@ function renderSuggestions() {
   applyUiLanguage();
 }
 
-function updateStats() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  const todayCount = saved.history.filter(x => x.date === todayKey()).length;
-  $('#progressText').textContent = `${Math.min(todayCount, CONFIG.dailyGoal)} / ${CONFIG.dailyGoal} ${ui('題', 'questions')}`;
-  $('#progressBar').style.width = `${Math.min(100, todayCount / CONFIG.dailyGoal * 100)}%`;
-  $('#homePracticeProgress').textContent = ui(`今日 ${Math.min(todayCount, CONFIG.dailyGoal)} / ${CONFIG.dailyGoal} 題`, `Today ${Math.min(todayCount, CONFIG.dailyGoal)} / ${CONFIG.dailyGoal}`);
-  $('#streakCount').textContent = calculateStreaks().current;
-}
-
+function updateStats() { practiceStatsController.renderStats(); }
 function renderHistory() {
   const saved = practiceRepository.getReadOnlySnapshot();
   const list = $('#historyList');
@@ -955,10 +952,6 @@ function nextQuestion() {
   else { toast('今天的三題完成了，做得很好！'); $('#nextButton').textContent = '今日完成 ✓'; }
 }
 
-function calculateStreaks() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  return PracticeStats.calculateStreaks(saved.history);
-}
 function hasPendingAuthCallback(){
   const hash=new URLSearchParams(location.hash.replace(/^#/,''));
   const query=new URLSearchParams(location.search);
@@ -1006,12 +999,7 @@ function renderGuide(){
   $('#guideStart').onclick=()=>startPracticeFlow('question');
 }
 
-function trendEntries() {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  return PracticeStats.trendEntries(saved.history, state.trendLanguage, state.trendPeriod);
-}
-function trendSvg(entries,series){const width=900,height=310,pad={l:48,r:24,t:24,b:48},innerW=width-pad.l-pad.r,innerH=height-pad.t-pad.b,x=i=>pad.l+(entries.length===1?innerW/2:i*innerW/(entries.length-1)),y=value=>finiteNumber(pad.t+(100-finiteNumber(value))*innerH/100);const grid=[0,25,50,75,100].map(v=>`<g><line x1="${pad.l}" y1="${y(v)}" x2="${width-pad.r}" y2="${y(v)}"/><text x="${pad.l-10}" y="${y(v)+4}" text-anchor="end">${v}</text></g>`).join('');const lines=series.map(item=>{const points=entries.map((entry,i)=>`${x(i)},${y(item.value(entry))}`).join(' '),dots=entries.map((entry,i)=>`<circle cx="${x(i)}" cy="${y(item.value(entry))}" r="4"><title>${escapeHtml(entry.date)} · ${escapeHtml(item.label)} ${finiteNumber(item.value(entry))}</title></circle>`).join('');return `<g class="chart-series ${safeClass(item.className,['series-overall','series-average','series-structure','series-detail','series-fluency'])}"><polyline points="${points}"/>${dots}</g>`;}).join('');const labels=entries.map((entry,i)=>entries.length>12&&i%Math.ceil(entries.length/8)!==0&&i!==entries.length-1?'':`<text class="chart-date" x="${x(i)}" y="${height-17}" text-anchor="middle">${escapeHtml(String(entry.date??'').slice(5).replace('-','/'))}</text>`).join('');return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g class="chart-grid">${grid}</g>${lines}${labels}</svg>`;}
-function renderScoreTrends(){const entries=trendEntries(),chart=$('#scoreTrendChart'),metricChart=$('#metricTrendChart');if(!entries.length){$('#trendSummary').innerHTML='';const empty=`<div class="trend-empty"><span>↗</span><h2>${ui('還沒有可以繪製的成績','No scores to chart yet')}</h2><p>${ui('完成一次練習並取得 AI 評分後，成長曲線就會從這裡開始。','Complete a scored practice to start your growth chart.')}</p><button class="primary" type="button" data-start-practice>${ui('開始第一次練習','Start practicing')}</button></div>`;chart.innerHTML=empty;metricChart.innerHTML=empty;document.querySelectorAll('[data-start-practice]').forEach(b=>b.onclick=()=>startPracticeFlow('question'));return;}const scores=entries.map(x=>finiteNumber(x.score)),average=finiteNumber(Math.round(scores.reduce((a,b)=>a+b,0)/scores.length)),first=scores[0],latest=scores.at(-1),change=finiteNumber(latest-first),best=Math.max(...scores);$('#trendSummary').innerHTML=[[latest,ui('最新分數','Latest score')],[`${change>=0?'+':''}${change}`,ui('期間成長','Change')],[average,ui('平均分數','Average')],[best,ui('最佳表現','Personal best')]].map(([v,n],i)=>`<article class="stat-card ${i===1?(change>=0?'positive':'negative'):''}"><b>${typeof v==='number'?finiteNumber(v):escapeHtml(v)}</b><span>${escapeHtml(n)}</span></article>`).join('');chart.innerHTML=trendSvg(entries,[{label:ui('整體分數','Overall'),className:'series-overall',value:x=>finiteNumber(x.score)},{label:ui('平均分數','Average'),className:'series-average',value:()=>average}]);metricChart.innerHTML=trendSvg(entries,[{label:ui('結構清晰','Structure'),className:'series-structure',value:x=>x.metrics?.structure??x.score},{label:ui('內容具體','Detail'),className:'series-detail',value:x=>x.metrics?.detail??x.score},{label:ui('表達流暢','Fluency'),className:'series-fluency',value:x=>x.metrics?.fluency??x.score}]);chart.setAttribute('aria-label',ui(`最近 ${entries.length} 次練習，最新 ${latest} 分，平均 ${average} 分`,`Last ${entries.length} practices: latest ${latest}, average ${average}`));}
+function renderScoreTrends() { practiceStatsController.renderScoreTrends(); }
 
 function changePracticeLanguage(language,{announce=false,persistLanguage=true}={}){
   if(!CONFIG.languages[language])return;
@@ -1037,49 +1025,7 @@ function startPracticeFlow(mode,options={}){
   goToView('practice');
 }
 
-function filteredHistory(language = state.calendarLanguage) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  return PracticeStats.filteredHistory(saved.history, language);
-}
-function renderCalendar(){if(!$('#calendarGrid'))return;const entries=filteredHistory();const {current,longest}=calculateStreaks();const monthStart=state.calendarMonth;const monthKey=`${monthStart.getFullYear()}-${String(monthStart.getMonth()+1).padStart(2,'0')}`;const monthEntries=entries.filter(x=>x.date.startsWith(monthKey));const activeDays=new Set(monthEntries.map(x=>x.date)).size;const avg=monthEntries.length?Math.round(monthEntries.reduce((s,x)=>s+(finiteNumber(x.score)),0)/monthEntries.length):0;$('#calendarStats').innerHTML=[[ui('本月練習','This month'),monthEntries.length],[ui('有效天數','Active days'),activeDays],[ui('目前連續','Current streak'),current],[ui('最長連續','Best streak'),longest]].map(([n,v])=>`<article class="stat-card"><b>${typeof v==='number'?finiteNumber(v):escapeHtml(v)}</b><span>${escapeHtml(n)}</span></article>`).join('');$('#calendarMonthLabel').textContent=new Intl.DateTimeFormat(state.language,{year:'numeric',month:'long'}).format(monthStart);const first=new Date(monthStart);const mondayOffset=(first.getDay()+6)%7;const gridStart=new Date(first);gridStart.setDate(first.getDate()-mondayOffset);const counts={};entries.forEach(x=>counts[x.date]=(counts[x.date]||0)+1);$('#calendarGrid').innerHTML=Array.from({length:42},(_,i)=>{const d=new Date(gridStart);d.setDate(gridStart.getDate()+i);const key=localDateKey(d),count=counts[key]||0;const heat=count?`heat-${Math.min(4,count)}`:'';return `<button class="calendar-day ${d.getMonth()!==monthStart.getMonth()?'outside':''} ${key===localDateKey()?'today':''} ${heat}" data-date="${key}"><span>${d.getDate()}</span>${count?`<span class="day-count">${count}</span>`:''}</button>`}).join('');$('#calendarGrid').querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>openDayDetail(b.dataset.date,b));}
-function openDayDetail(date, button) {
-  const saved = practiceRepository.getReadOnlySnapshot();
-  document.querySelectorAll('.calendar-day').forEach(x => x.classList.remove('selected'));
-  button.classList.add('selected');
-  const entries = saved.history.filter(x => x.date === date && (state.calendarLanguage === 'all' || x.language === state.calendarLanguage));
-  const zh = entries.filter(x => x.language === 'zh-TW').length,
-    en = entries.filter(x => x.language === 'en-US').length;
-  $('#dayDetailTitle').textContent = new Intl.DateTimeFormat(state.language, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long'
-  }).format(new Date(`${date}T12:00:00`));
-  $('#dayDetailContent').innerHTML = `\
-<div class="day-language-summary"><span class="language-count">中文 \
-${zh}\
-</span><span class="language-count">English \
-${en}\
-</span></div><div class="day-practice-list">\
-${entries.length ? entries.map(x => `\
-<article class="day-practice" data-history-id="\
-${escapeHtml(safeDataId(x.id))}\
-"><h4>\
-${escapeHtml(x.topic)}\
-</h4><p>\
-${escapeHtml(x.question)}\
- · \
-${finiteNumber(x.score)}\
-/100</p></article>\
-`).join('') : `<p class="empty">${ui('這一天沒有練習紀錄。', 'No practice recorded on this day.')}</p>`}\
-</div>\
-`;
-  $('#dayDetailPanel').classList.remove('hidden');
-  $('#dayDetailContent').querySelectorAll('[data-history-id]').forEach(el => el.onclick = () => {
-    const i = saved.history.findIndex(x => x.id === el.dataset.historyId);
-    openHistoryDetail(i);
-  });
-}
+function renderCalendar() { practiceStatsController.renderCalendar(); }
 
 function init() {
   recoveryNotice.initialize();
@@ -1097,7 +1043,9 @@ function init() {
   syncTranscriptionQuickPicker();
   $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
-  reviewController.refreshBadge();renderCalendar();reviewController.initialize();reviewController.render();
+  practiceStatsController.initialize();
+  reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();
+  reviewController.render();
   navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
     allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
     hasPendingAuthCallback, onLeave: view => {
@@ -1106,17 +1054,8 @@ function init() {
   document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=e=>{e.preventDefault();navigationController.navigate(b.dataset.nav);});
   document.querySelectorAll('[data-practice-flow]').forEach(card=>card.onclick=()=>startPracticeFlow(card.dataset.practiceFlow));
   $('#scoreTrendsButton').onclick = () => { closeSettingsMenu(); goToView('trends'); };
-  $('#trendPeriod').onchange = event => { state.trendPeriod = event.target.value; renderScoreTrends(); };
-  $('#trendLanguageFilter').querySelectorAll('[data-language]').forEach(button => button.onclick = () => {
-    state.trendLanguage = button.dataset.language;
-    $('#trendLanguageFilter').querySelectorAll('button').forEach(item => item.classList.toggle('active', item === button));
-    renderScoreTrends();
-  });
   $('#streakButton').onclick=()=>goToView('calendar');$('#reviewNavButton').onclick=()=>goToView('review');
   $('#questionModeButton').onclick=()=>setPracticeMode('question');$('#manuscriptModeButton').onclick=()=>setPracticeMode('manuscript');
-  $('#prevMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()-1,1);renderCalendar();};
-  $('#nextMonthButton').onclick=()=>{state.calendarMonth=new Date(state.calendarMonth.getFullYear(),state.calendarMonth.getMonth()+1,1);renderCalendar();};
-  $('#calendarLanguageFilter').querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{state.calendarLanguage=b.dataset.language;$('#calendarLanguageFilter').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('#dayDetailPanel').classList.add('hidden');renderCalendar();});
   $('#generateButton').onclick = generatePractice;
   $('#topicInput').onkeydown = e => { if (e.key === 'Enter') generatePractice(); };
   $('#randomTopicButton').onclick = () => { const topics = CONFIG.languages[state.language].topics; $('#topicInput').value = topics[Math.floor(Math.random() * topics.length)]; };
