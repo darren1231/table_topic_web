@@ -75,6 +75,7 @@
 | `public/` | 網站本體，Vercel 只發布這個資料夾 |
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
+| `public/token-ui.js` | 代幣 API client 與面板控制器，封裝 owner 狀態、呈現與動作流程。 |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
 | `public/byok.js` | 封裝自備金鑰供應商請求、用量記錄、專案設定、計價與 API 轉錄。 |

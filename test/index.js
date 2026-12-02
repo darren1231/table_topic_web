@@ -13,6 +13,7 @@ require('./feedback-ui.test.cjs');
 require('./token-endpoints.test.cjs');
 require('./token-ui.test.cjs');
 require('./token-ui-integration.test.cjs');
+require('./token-controller.test.cjs');
 require('./ai-config.test.cjs');
 require('./ai-billing.test.cjs');
 require('./ai-validation.test.cjs');

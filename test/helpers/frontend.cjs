@@ -8,6 +8,7 @@ class Element {
   constructor(tag = 'div') {
     this.tagName = tag.toUpperCase(); this.children = []; this.value = ''; this.textContent = '';
     this.dataset = {}; this.style = {}; this.attributes = {}; this.htmlWrites = 0;
+    this.listeners = new Map();
     const classes = new Set();
     this.classList = { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value),
       toggle(value, force = !classes.has(value)) { if (force) classes.add(value); else classes.delete(value); return force; } };
@@ -22,8 +23,17 @@ class Element {
   closest() { return this.label ||= new Element('label'); }
   querySelector() { return this.nested ||= new Element(); }
   querySelectorAll() { return []; }
-  addEventListener() {}
-  click() { this.onclick?.(); }
+  addEventListener(name, listener) {
+    this.listeners.set(name, [...(this.listeners.get(name) || []), listener]);
+  }
+  removeEventListener(name, listener) {
+    this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== listener));
+  }
+  click() {
+    const event = { type: 'click', target: this, preventDefault() {}, stopPropagation() {} };
+    this.onclick?.(event);
+    for (const listener of this.listeners.get('click') || []) listener(event);
+  }
   showModal() { this.open = true; }
   close() { this.open = false; }
   scrollIntoView(options) { this.lastScroll = options; }
