@@ -86,6 +86,14 @@ test('refreshing the same signed-in identity preserves unsaved prompt edits', ()
   assert.equal(b.get('#promptInput').value, 'Unsaved prompt');
 });
 
+test('reading the active provider and managed projects does not mutate AI settings', () => {
+  const b = app();
+  const before = b.run('JSON.stringify(aiSettings)');
+  b.run('getActiveProject(); managedProject("system"); managedProject("builtin")');
+  assert.equal(b.run('JSON.stringify(aiSettings)'), before);
+  assert.equal(b.storage.get('tableTopicsAIProjects.v1'), before);
+});
+
 test('questions, analysis, polish and other calls use system endpoints and store server costs locally', async () => {
   const calls = [];
   const b = app({ fetch: async (url, init) => {
@@ -93,13 +101,12 @@ test('questions, analysis, polish and other calls use system endpoints and store
     return success(payload.kind === 'questions' ? '["Question"]' : payload.kind === 'analysis'
       ? '{"overall":75,"rewritten":"Improved"}' : 'Hi');
   } });
-  await b.run('aiProvider.generateQuestions("topic", "en-US", 1)');
-  await b.run('aiProvider.analyze("A sufficient practice answer")');
-  await b.run('polishTranscriptWithAgent("Hi", getActiveProject())');
-  await b.run('callAgent("Other task")');
-  assert.deepEqual(calls.map(call => call.payload.kind), ['questions', 'analysis', 'polish', 'agent']);
+  await b.run('coachController.generateQuestions("topic", "en-US", 1)');
+  await b.run('coachController.analyze("A sufficient practice answer")');
+  await b.run('coachController.polishTranscript("Hi", getActiveProject())');
+  assert.deepEqual(calls.map(call => call.payload.kind), ['questions', 'analysis', 'polish']);
   assert.ok(calls.every(call => call.url === '/api/ai/respond' && !('apiKey' in call.payload)));
-  assert.equal(b.run('saved.apiUsage.length'), 4);
+  assert.equal(b.run('saved.apiUsage.length'), 3);
   assert.equal(b.run('saved.apiUsage.every(item=>item.provider==="system"&&item.estimatedCost===0.0045&&item.priced)'), true);
   assert.equal(b.get('#systemAiBalance').textContent, b.run('t("systemAi.balance", {spent:"0.2000", credit:"1.0000"})'));
   b.setUser('member-two');
@@ -109,14 +116,14 @@ test('questions, analysis, polish and other calls use system endpoints and store
 test('402 finishes feedback with builtin and avoids later system requests, while 401 asks for sign-in', async () => {
   let calls = 0;
   const b = app({ fetch: async () => { calls++; return Response.json({ error: 'credit_exhausted' }, { status: 402 }); } });
-  const result = await b.run('aiProvider.analyze("A practice answer that is long enough.")');
+  const result = await b.run('coachController.analyze("A practice answer that is long enough.")');
   assert.equal(typeof result.overall, 'number');
   assert.equal(b.run('getActiveProject().provider'), 'builtin');
   assert.equal(b.get('#toast').textContent, b.run('t("systemAi.creditExhausted")'));
-  await b.run('aiProvider.generateQuestions("topic","en-US",1)');
+  await b.run('coachController.generateQuestions("topic","en-US",1)');
   assert.equal(calls, 1);
   const unauthorized = app({ fetch: async () => Response.json({ error: 'UNTRUSTED' }, { status: 401 }) });
-  await assert.rejects(unauthorized.run('callAgent("Task")'), { code: 'unauthorized' });
+  await assert.rejects(unauthorized.run('coachController.analyze("Task")'), { code: 'unauthorized' });
   assert.equal(unauthorized.get('#toast').textContent, unauthorized.run('t("systemAi.signInAgain")'));
 });
 
@@ -124,15 +131,15 @@ test('visitors continue with builtin questions and feedback without any API requ
   const b = app({ signedIn: false });
   assert.equal(b.run('getActiveProject().provider'), 'builtin');
   b.context.I18n.questionTemplates = () => [topic => `Question about ${topic}`];
-  assert.equal((await b.run('aiProvider.generateQuestions("topic","en-US",1)')).length, 1);
-  assert.equal(typeof (await b.run('aiProvider.analyze("A practice answer.")')).overall, 'number');
+  assert.equal((await b.run('coachController.generateQuestions("topic","en-US",1)')).length, 1);
+  assert.equal(typeof (await b.run('coachController.analyze("A practice answer.")')).overall, 'number');
 });
 
 test('an account change during token refresh prevents uploading the previous account input', async () => {
   let calls = 0;
   const b = app({ fetch: async () => { calls++; return success(); } });
   b.window.tableTopicsCloud.getAccessToken = async () => { b.setUser('member-two'); return 'other-user-placeholder'; };
-  await assert.rejects(b.run('callAgent("Previous account input")'), { code: 'unauthorized' });
+  await assert.rejects(b.run('coachController.analyze("Previous account input")'), { code: 'unauthorized' });
   assert.equal(calls, 0);
 });
 
@@ -169,6 +176,7 @@ test('new system UI uses text nodes and new message keys exist in every locale',
     }
   }
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  assert.ok(html.indexOf('src="coach-system.js"') < html.indexOf('src="app.js"'));
   assert.ok(html.indexOf('src="system-ai-ui.js"') < html.indexOf('src="app.js"'));
   assert.ok(html.indexOf('src="system-ai.js"') < html.indexOf('src="app.js"'));
 });

@@ -103,6 +103,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   };
   b.context.SystemAI = require('../../public/system-ai.js');
   b.context.SystemAIUI = require('../../public/system-ai-ui.js');
+  b.context.CoachSystem = require('../../public/coach-system.js');
   b.context.Byok = require('../../public/byok.js');
   b.context.Navigation = require('../../public/navigation.js');
   b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };

@@ -18,6 +18,7 @@ const ENABLE_BYOK = false;
 let systemAiUiController = null;
 let feedbackController = null;
 let navigationController = null, translateController = null;
+let coachController = null;
 const VERSION_HISTORY = [
   {version:'2.0.0',date:'2026-11-10',changes:['登入 Google 即可使用網站提供的 AI 出題、回饋與語音轉文字，不需要自備 API key；每人有 1 美元的累計額度，用完會自動改用內建教練。','手機錄音時螢幕會保持開啟；錄音被中斷時會保留已錄的內容，按「繼續錄製」即可接著錄。','新增阿拉伯語；Google 登入時可以選擇帳號；加強網頁內容的安全處理。','新增管理員後台，可查看各使用者的 AI 用量與費用。']},
   {version:'1.3.0',date:'2026-08-17',changes:['瀏覽器朗讀改為句子、子句與語言片段佇列，加入逗號、句尾和段落的自然停頓。','支援中英混合逐段選用相符語音，並正確辨識繁中、英文與日文。','加入輕微語速韻律、文字正規化與可安全停止的播放佇列。']},
@@ -59,7 +60,6 @@ function initFeedback() {
 }
 function ui(zh, en) { return I18n.fromSource(zh, en); }
 function t(key, variables) { return I18n.translate(key, variables); }
-function responseLanguageRule(){return state.language==='en-US'?'IMPORTANT: Write every question, comment, label, and feedback field in English only. Do not use Chinese.':state.language==='ja-JP'?'すべての質問、コメント、フィードバックを日本語だけで書いてください。':state.language==='ar'?'مهم: اكتب كل سؤال وتعليق وتسمية وملاحظة باللغة العربية فقط.':'所有題目、評論與回饋欄位都必須使用繁體中文。';}
 function updateTodayLabel(){const locale=state.language;const dateText=new Intl.DateTimeFormat(locale,{month:'long',day:'numeric',weekday:'long'}).format(new Date());$('#todayLabel').textContent=`${dateText} · TODAY'S PRACTICE`;}
 
 function analysisButtonLabel(){return state.practiceMode==='manuscript'?ui('分析我的講稿 ✦','Analyze my manuscript ✦'):ui('分析我的回答 ✦','Analyze my answer ✦');}
@@ -309,6 +309,16 @@ const byokController = Byok.create({
   normalizeApiUsage, defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
   polishTranscript: polishTranscriptWithAgent, toast
 });
+coachController = CoachSystem.createCoachSystem({
+  getProject: getActiveProject, builtinCoach: localProvider,
+  callAgent: (instruction, project, kind) => byokController.callAgent(
+    instruction, project, kind, systemAiUiController.isExhausted()),
+  getLocale: () => state.language, getPracticeMode: () => state.practiceMode,
+  waitUntilReady: async () => { await window.tableTopicsCloud?.ready; },
+  extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
+  ui, toast
+});
+const aiProvider = coachController;
 
 function getActiveProject() {
   const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
@@ -317,19 +327,13 @@ function getActiveProject() {
 }
 function managedProject(provider) {
   const id = `managed_${provider}`;
-  let project = aiSettings.projects.find(item => item.id === id && item.provider === provider);
-  if (!project) {
-    project = { id, provider, name: t(provider === 'system' ? 'systemAi.name' : 'systemAi.builtin'),
-      prompt: t('systemAi.defaultPrompt'), transcriptionMode: 'browser', smartCorrection: true };
-    aiSettings.projects.push(project);
-  }
-  return project;
+  return aiSettings.projects.find(item => item.id === id && item.provider === provider) || null;
 }
 
 function initSystemAi() {
-  managedProject('system');
-  managedProject('builtin');
-  persistAISettings();
+  const projectCount = aiSettings.projects.length;
+  aiSettings = SystemAI.prepareSettings(aiSettings, t);
+  if (aiSettings.projects.length !== projectCount) persistAISettings();
   const option = document.createElement('option');
   option.value = 'system';
   option.textContent = t('systemAi.name');
@@ -585,28 +589,7 @@ function renderSystemUsageDashboard() {
   $('.api-ledger-note').textContent = t('systemAi.ledgerNote');
   renderSystemBalance(systemAiUiController.getBalance());
 }
-function extractJson(text) { return CoachParsing.extractJson(text); }
 function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage);}
-async function callAgent(instruction, project = getActiveProject(), kind = 'agent') {
-  return byokController.callAgent(instruction, project, kind, systemAiUiController.isExhausted());
-}
-const aiProvider = {
-  async generateQuestions(topic, language, count=3) {
-    await window.tableTopicsCloud?.ready;
-    const project=getActiveProject(); if (project.provider==='builtin') return localProvider.generateQuestions(topic,language,count);
-    let output;try{output=await callAgent(`${responseLanguageRule()} Generate ${count} impromptu speaking questions about the topic “${topic}”. Language code: ${language}. Return only a JSON array of strings.`,project,'questions');}catch(error){if(error.fallbackToBuiltin)return localProvider.generateQuestions(topic,language,count);throw error;}
-    const parsed=extractJson(output); if(!Array.isArray(parsed)) throw new Error('題目格式不正確'); return parsed.slice(0,count);
-  },
-  async analyze(text) {
-    await window.tableTopicsCloud?.ready;
-    const project=getActiveProject(); if (project.provider==='builtin') return localProvider.analyze(text);
-    const grammarRequirement=state.language==='en-US'?`The learner is practicing English but may deliberately speak Chinese when they do not know an English expression. Never translate those Chinese words or sentences. Preserve Chinese segments as Chinese and preserve mixed Chinese-English sentences as mixed. Integrate sentence improvement and grammar correction into comparisons. comparisons MUST contain exactly one item for EVERY sentence in the learner's answer, in the original order, without skipping short or grammatically correct sentences. Correct and explain grammar only in the English portions. Each comparison must be {"label":"Sentence 1","before":"exact learner sentence","after":"a grammatically correct, more natural sentence with the same meaning while retaining any Chinese text","isGrammarCorrect":false,"grammarIssue":"identify the exact English error, say No English grammar error, or explain that the sentence contains a Chinese placeholder","grammarExplanation":"plain-language explanation of why it is wrong and why the improved sentence works","grammarRule":"the relevant English grammar rule","grammarExample":"one new short example using the same rule"}. Set isGrammarCorrect true when no English grammar correction is required. Return grammarCorrections as an empty array to avoid duplicate sections. Include Grammar accuracy as one scoreDetails category.`:`Return grammarCorrections as an empty array.`;
-    const contentType=state.practiceMode==='manuscript'?'This is a free-form speech manuscript with no question. Evaluate it as a standalone manuscript and improve its expression without inventing a prompt or changing its intended meaning.':'This is an answer to an impromptu speaking question.';
-    let output;try{output=await callAgent(`${responseLanguageRule()} ${contentType} Create a detailed and practical speaking-coach report for the text below. Return only one JSON object. Required: overall, structure, detail, fluency (integer 0–100); strength, improve, summary; improvements (at least 3 items with title and detail); comparisons (${state.language==='en-US'?'one integrated item per sentence as defined below':'at least 4 sentence-level items formatted as {"label":"focus","before":"an exact sentence or phrase from the learner text","after":"its rewritten sentence or phrase"}. The before and after fields MUST be text, NEVER scores or numbers'}); rewritten (a complete improved 1–2 minute speech); scoreDetails (at least 5 items formatted as {"name":"category","before":65,"after":90,"beforeNote":"comment","afterNote":"comment"}; before and after MUST be integers only). Keep sentence rewrites exclusively in comparisons and numeric evaluations exclusively in scoreDetails; never duplicate or swap these schemas. improvedOverall (integer 0–100 only). ${grammarRequirement} Check factual and wording errors. Evaluate position, logic, accuracy, emotional impact, and closing strength. Text: ${text}`,project,'analysis');}catch(error){if(error.fallbackToBuiltin)return localProvider.analyze(text);throw error;}
-    const r=extractJson(output); r._rawResponse=output; return normalizeCoachResult(r,text);
-  }
-};
-
 function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fallback); }
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
@@ -955,14 +938,10 @@ function updateCharCount() {
   $('#charCount').textContent = state.language === 'en-US'
     ? count + ' characters' : count + ' ' + String.fromCharCode(0x5b57);
 }
-async function polishTranscriptWithAgent(rawText,project){
-  if(project.smartCorrection===false)return rawText;
-  try{const instruction=`This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript. Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments. Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese. If the speaker switches languages within a sentence, keep that mixed-language structure. Do not add ideas, remove meaning, summarize, or change the speaker's style.\n\nRAW TRANSCRIPT:\n${rawText}`;const polished=(await callAgent(instruction,project,'polish')).trim();if(!polished)return rawText;const rawCjk=(rawText.match(/[\u3400-\u9fff]/g)||[]).length,polishedCjk=(polished.match(/[\u3400-\u9fff]/g)||[]).length,rawLatin=(rawText.match(/[A-Za-z]/g)||[]).length,polishedLatin=(polished.match(/[A-Za-z]/g)||[]).length;if((rawCjk>3&&polishedCjk<rawCjk*.8)||(rawLatin>8&&polishedLatin<rawLatin*.8)){toast(ui('偵測到 Agent 可能改變原語言，已保留 Audio API 原始逐字稿','The Agent may have changed the spoken language, so the original Audio API transcript was kept.'));return rawText;}return polished;}catch(e){if(e.systemHandled)return rawText;toast(`${ui('Agent 智慧校正失敗，保留原始轉錄','Agent cleanup failed; keeping the raw transcript')}: ${e.message}`);return rawText;}
-}
 async function transcribeAudioBlobV2(blob, project) {
   return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
 }
-
+function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
 async function analyzeAnswer() {
   const text = $('#transcript').value.trim();
   const manuscriptTitle=$('#manuscriptTitleInput').value.trim();
