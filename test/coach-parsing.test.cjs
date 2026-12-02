@@ -158,7 +158,7 @@ test('existing comparison grammar metadata keeps its current precedence over sep
 test('app adapters expose the same parsing behavior and load the UMD dependency before app', () => {
   const b = app({ signedIn: false });
   b.context.rawCoach = 'Response: ```json\n{"overall":"85/100","structure":60}\n```';
-  const result = JSON.parse(b.run('JSON.stringify(normalizeCoachResult(extractJson(rawCoach), "Answer"))'));
+  const result = JSON.parse(b.run('JSON.stringify(normalizeCoachResult(CoachParsing.extractJson(rawCoach), "Answer"))'));
   assert.equal(result.overall, 85);
   assert.equal(result.structure, 60);
   assert.equal(result.rewritten, 'Answer');
