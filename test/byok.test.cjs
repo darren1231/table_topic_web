@@ -11,17 +11,14 @@ function fixture({ enabled = true, saveManagedProject = () => {}, fetch = async 
   cost: 0, balance: null
 }) } = {}) {
   const browser = app({ signedIn: false, fetch });
-  const projects = browser.run('aiSettings.projects');
+  const settings = browser.run('aiSettingsOwner');
+  const projects = settings.getSnapshot().projects;
   const repository = browser.run('practiceRepository');
   const controller = Byok.create({ enabled, document: browser.context.document,
-    fetch, repository, getProjects: () => projects,
-    getProject: id => projects.find(project => project.id === id),
-    getActiveProjectId: () => projects[0]?.id,
+    fetch, repository, settings,
     getActiveProject: () => projects[0],
     getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
-    updateProject: (id, changes) => Object.assign(projects.find(project => project.id === id), changes),
-    createProject: project => projects.push(project), deleteProject() {}, setActiveProject() {},
-    persistSettings() {}, getLocale: () => 'en-US', t: key => key,
+    getLocale: () => 'en-US', t: key => key,
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: (value, fallback = 0) => {
       const number = Number(value); return Number.isFinite(number) ? number : fallback;
@@ -63,11 +60,9 @@ test('disabled BYOK routes system projects to the system adapter and rejects pro
   const f = fixture({ enabled: false });
   f.controller = Byok.create({ enabled: false, document: f.browser.context.document,
     fetch: async () => { throw new Error('Must not call provider'); }, repository: f.repository,
-    getProjects: () => f.projects, getProject: id => f.projects.find(project => project.id === id),
-    getActiveProjectId: () => f.projects[0]?.id, getActiveProject: () => f.projects[0],
+    settings: f.browser.run('aiSettingsOwner'), getActiveProject: () => f.projects[0],
     getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
-    updateProject() {}, createProject() {}, deleteProject() {}, setActiveProject() {},
-    persistSettings() {}, getLocale: () => 'en-US', t: key => key,
+    getLocale: () => 'en-US', t: key => key,
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: Number, makeId: () => 'unused',
     callSystemText: async () => { systemCalls++; return 'system reply'; },

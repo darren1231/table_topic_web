@@ -31,10 +31,14 @@ const VERSION_HISTORY = [
 const DEFAULT_PROMPT = '你是一位專業、溫暖且具體的即興表達教練。題目要有深度但容易理解；分析時請根據結構、內容具體度、流暢度評分，指出優點並提供可立即實行的改善建議。使用者使用什麼語言，就用相同語言回答。';
 const DEFAULT_PROMPT_EN = 'You are a professional, warm, and specific impromptu-speaking coach. Create thoughtful but accessible questions. Score structure, specificity, and fluency; identify strengths and give immediately actionable improvements. Always respond in the practice language.';
 const dataRecovery = StorageRecovery.create({ storage: localStorage });
-let aiSettings = dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.validateAiSettings,
+const aiSettingsOwner = AiSettings.createAiSettingsOwner({
+  initial: dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.validateAiSettings,
   fallback: () => ({ activeId: 'builtin', projects: [
     { id: 'builtin', name: '內建教練', provider: 'builtin', model: '', endpoint: '', apiKey: '', prompt: DEFAULT_PROMPT }
-  ] }) });
+  ] }) }),
+  write: raw => dataRecovery.write(AI_CONFIG_KEY, raw),
+  validate: PracticeData.validateAiSettings
+});
 const recoveryNotice = StorageRecovery.createNotice({ document, recovery: dataRecovery, t,
   download: text => downloadBackupBlob(new Blob([text], { type: 'application/json' }), 'table-topics-recovery.json') });
 const speechController = SpeechController.createSpeechController({
@@ -127,7 +131,7 @@ function ensureDataSchema(){
 
 function buildBackup(includeApiKeys = false) {
   const saved = practiceRepository.getReadOnlySnapshot();
-  return PracticeData.buildBackup(saved, aiSettings, state.language, includeApiKeys);
+  return PracticeData.buildBackup(saved, aiSettingsOwner.getSnapshot(), state.language, includeApiKeys);
 }
 function backupFilename(){return PracticeData.backupFilename();}
 function backupBlob(includeApiKeys=false){return new Blob([JSON.stringify(buildBackup(includeApiKeys),null,2)],{type:'application/json'});}
@@ -136,7 +140,7 @@ function updateBackupSummary() {
   const saved = practiceRepository.getReadOnlySnapshot();
   const history = saved.history?.length || 0,
     cards = saved.reviewCards?.length || 0,
-    projects = aiSettings.projects?.length || 0;
+    projects = aiSettingsOwner.getSnapshot().projects?.length || 0;
   $('#backupSummary').textContent = ui(`目前可備份：${history} 筆練習、${cards} 張複習卡、${projects} 個 AI 專案。`, `Ready to back up: ${history} practices, ${cards} review cards, and ${projects} AI projects.`);
 }
 async function exportBackupLocal(){
@@ -166,7 +170,7 @@ const backupImporter = BackupImport.create({ document, storage: localStorage, re
   supportsLanguage: language => Boolean(CONFIG.languages[language]), confirm: message => confirm(message),
   preparePractice: PracticeData.ensureDataSchema, getLanguage: () => state.language,
   prepareAiSettings: settings => SystemAI.prepareSettings(settings, t),
-  onCommit: data => { aiSettings = data.aiSettings; state.language = data.language; },
+  onCommit: data => { aiSettingsOwner.replaceAll(data.aiSettings, { persist: false }); state.language = data.language; },
   refresh: () => {
     changePracticeLanguage(state.language, { persistLanguage: false });
     reviewController.refreshBadge(); renderProjectSettings(); goToView(state.currentView);
@@ -256,19 +260,10 @@ const recordingController = RecordingController.createRecordingController({
 
 const byokController = Byok.create({
   enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
-  getProjects: () => aiSettings.projects,
-  getProject: id => aiSettings.projects.find(project => project.id === id),
-  getActiveProjectId: () => aiSettings.activeId,
+  settings: aiSettingsOwner,
   getActiveProject,
   getManagedProject: managedProject,
-  updateProject: (id, changes) => Object.assign(aiSettings.projects.find(project => project.id === id), changes),
-  createProject: project => aiSettings.projects.push(project),
-  deleteProject: id => {
-    aiSettings.projects = aiSettings.projects.filter(project => project.id !== id);
-    if (aiSettings.activeId === id) aiSettings.activeId = aiSettings.projects[0].id;
-  },
-  setActiveProject: id => { aiSettings.activeId = id; },
-  persistSettings: persistAISettings, getLocale: () => state.language, t, ui,
+  getLocale: () => state.language, t, ui,
   escapeHtml, safeUrl, finiteNumber, makeId,
   callSystemText,
   renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
@@ -331,13 +326,12 @@ practiceController = PracticeController.createPracticeController({
 });
 
 function getActiveProject() {
-  const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
+  const current = aiSettingsOwner.getActiveProject();
   return byokController.getActiveProject(current,
     Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemAiUiController?.isExhausted());
 }
 function managedProject(provider) {
-  const id = `managed_${provider}`;
-  return aiSettings.projects.find(item => item.id === id && item.provider === provider) || null;
+  return aiSettingsOwner.getProjectFor(provider);
 }
 
 function initSystemAi() {
@@ -356,9 +350,9 @@ function initSystemAi() {
 }
 
 function ensureManagedProjects() {
-  const projectCount = aiSettings.projects.length;
-  aiSettings = SystemAI.prepareSettings(aiSettings, t);
-  if (aiSettings.projects.length !== projectCount) persistAISettings();
+  const current = aiSettingsOwner.getSnapshot();
+  const prepared = SystemAI.prepareSettings(current, t);
+  if (JSON.stringify(prepared) !== JSON.stringify(current)) aiSettingsOwner.replaceAll(prepared);
 }
 
 function refreshSystemAiUi() {
@@ -435,11 +429,11 @@ function renderManagedProjectSettings(force = false) {
 
 function saveManagedProject() {
   const project = getActiveProject();
-  project.prompt = $('#promptInput').value.trim() || t('systemAi.defaultPrompt');
-  project.smartCorrection = $('#smartCorrectionInput').checked;
-  project.transcriptionMode = project.provider === 'system' ? $('#transcriptionModeSelect').value : 'browser';
-  aiSettings.activeId = project.id;
-  persistAISettings();
+  aiSettingsOwner.saveManagedProject(project.id, {
+    prompt: $('#promptInput').value.trim() || t('systemAi.defaultPrompt'),
+    smartCorrection: $('#smartCorrectionInput').checked,
+    transcriptionMode: project.provider === 'system' ? $('#transcriptionModeSelect').value : 'browser'
+  });
   renderManagedProjectSettings();
   $('#settingsDialog').close();
   toast(t('systemAi.saved'));
@@ -607,9 +601,6 @@ function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage
 function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fallback); }
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
-function persistAISettings() {
-  if (!dataRecovery.isWriteBlocked(AI_CONFIG_KEY)) dataRecovery.write(AI_CONFIG_KEY, JSON.stringify(aiSettings));
-}
 function renderApiUsageDashboard() {
   return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
 }

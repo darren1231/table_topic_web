@@ -75,9 +75,8 @@
     'claude-3-haiku-20240307': { input: .25, output: 1.25, provider: 'Anthropic', url: CLAUDE_PRICING_URL }
   };
 
-  function create({ enabled = false, document, fetch, repository, getProjects, getProject, getActiveProjectId,
-    getActiveProject, getManagedProject, updateProject, createProject, deleteProject,
-    setActiveProject, persistSettings, getLocale, t, ui, escapeHtml, safeUrl,
+  function create({ enabled = false, document, fetch, repository, settings,
+    getActiveProject, getManagedProject, getLocale, t, ui, escapeHtml, safeUrl,
     finiteNumber, makeId, callSystemText, renderSystemUsageDashboard,
     renderManagedProjectSettings, saveManagedProject, selectProvider, interpretResponse,
     normalizeApiUsage, defaultPrompts,
@@ -253,14 +252,14 @@
     function renderProjectSettings(fallback = renderManagedProjectSettings) {
       if (!enabled) return fallback(true);
       const select = $('#projectSelect');
-      select.innerHTML = getProjects().map(project =>
+      select.innerHTML = settings.getSnapshot().projects.map(project =>
         `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>`).join('');
-      select.value = getActiveProjectId();
+      select.value = settings.getSnapshot().activeId;
       loadProjectForm();
       $('#activeProjectLabel').textContent = getActiveProject().name;
     }
     function loadProjectForm() {
-      const project = getProject($('#projectSelect').value) || getActiveProject();
+      const project = settings.getProject($('#projectSelect').value) || getActiveProject();
       const defaults = providerDefaults(project.provider);
       $('#projectNameInput').value = project.name;
       $('#providerSelect').value = project.provider;
@@ -280,8 +279,8 @@
     }
     function saveProject() {
       const id = $('#projectSelect').value;
-      if (!getProject(id)) return;
-      updateProject(id, { name: $('#projectNameInput').value.trim() || ui('未命名專案', 'Untitled project'),
+      if (!settings.getProject(id)) return;
+      settings.updateProject(id, { name: $('#projectNameInput').value.trim() || ui('未命名專案', 'Untitled project'),
         provider: $('#providerSelect').value, model: selectedModel(),
         endpoint: $('#endpointInput').value.trim(), apiKey: $('#apiKeyInput').value.trim(),
         transcriptionMode: $('#transcriptionModeSelect').value,
@@ -291,8 +290,7 @@
         prompt: $('#promptInput').value.trim() || defaultPrompts.zh,
         inputTokenRate: Math.max(0, Number($('#costInputRate').value) || 0),
         outputTokenRate: Math.max(0, Number($('#costOutputRate').value) || 0) });
-      setActiveProject(id);
-      persistSettings();
+      settings.selectProject(id);
       renderProjectSettings();
       syncTranscriptionQuickPicker();
       $('#settingsDialog').close();
@@ -350,12 +348,12 @@
       $('#newProjectButton').onclick = () => {
         const project = { id: makeId('project'), name: ui('新 AI 專案', 'New AI project'),
           provider: 'openai', apiKey: '', prompt: '', ...providerDefaults('openai') };
-        createProject(project); setActiveProject(project.id); persistSettings();
+        settings.createProject(project, { select: true });
         renderProjectSettings();
       };
       $('#deleteProjectButton').onclick = () => {
-        if (getProjects().length === 1) return toast(ui('至少需要保留一個專案', 'Keep at least one project'));
-        deleteProject($('#projectSelect').value); persistSettings();
+        if (settings.getSnapshot().projects.length === 1) return toast(ui('至少需要保留一個專案', 'Keep at least one project'));
+        settings.deleteProject($('#projectSelect').value);
         renderProjectSettings();
       };
       $('#saveProjectButton').onclick = saveProject;
@@ -369,11 +367,10 @@
       $('#testConnectionButton').onclick = testAgentConnection;
       for (const id of ['costInputRate', 'costOutputRate']) {
         $(`#${id}`).oninput = () => {
-          const project = getProject($('#projectSelect').value);
+          const project = settings.getProject($('#projectSelect').value);
           if (project) {
-            updateProject(project.id, { [id === 'costInputRate' ? 'inputTokenRate' : 'outputTokenRate']:
+            settings.updateProject(project.id, { [id === 'costInputRate' ? 'inputTokenRate' : 'outputTokenRate']:
               Math.max(0, Number($(`#${id}`).value) || 0) });
-            persistSettings();
           }
           renderApiUsageDashboard();
         };
@@ -381,10 +378,9 @@
     }
     function changeTranscriptionMode(mode) {
       const project = getActiveProject(), defaults = providerDefaults(project.provider);
-      updateProject(project.id, { transcriptionMode: mode,
+      settings.updateProject(project.id, { transcriptionMode: mode,
         transcriptionModel: project.transcriptionModel || defaults.transcriptionModel,
         transcriptionEndpoint: project.transcriptionEndpoint || defaults.transcriptionEndpoint });
-      persistSettings();
       $('#transcriptionModeSelect').value = mode;
       $('#transcriptionModelInput').value = project.transcriptionModel || '';
       $('#transcriptionEndpointInput').value = project.transcriptionEndpoint || '';
