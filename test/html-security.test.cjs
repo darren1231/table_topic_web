@@ -51,16 +51,13 @@ function createByok(b) {
     fetch: (...args) => b.context.fetch(...args), repository: b.run('practiceRepository'),
     settings,
     getActiveProject: () => settings.getActiveProject(),
-    getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
     getLocale: () => 'en-US', t: (...args) => b.context.I18n.translate(...args),
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: (value, fallback = 0) => {
       const number = Number(value); return Number.isFinite(number) ? number : fallback;
     }, makeId: () => 'usage-test',
-    callSystemText: async () => '', renderSystemUsageDashboard() {},
-    renderManagedProjectSettings() {}, selectProvider: SystemAI.selectProvider,
-    interpretResponse: SystemAI.interpretResponse,
-    normalizeApiUsage: CoachParsing.normalizeApiUsage,
+    renderSystemUsageDashboard() {},
+    renderManagedProjectSettings() {}, usageRecorder() {},
     defaultPrompts: { zh: 'Chinese coach prompt', en: 'English coach prompt' },
     setTranscribing() {}, updateRecorderControls() {}, polishTranscript: async text => text,
     toast() {} });

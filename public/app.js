@@ -262,19 +262,25 @@ const byokController = Byok.create({
   enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
   settings: aiSettingsOwner,
   getActiveProject,
-  getManagedProject: managedProject,
   getLocale: () => state.language, t, ui,
   escapeHtml, safeUrl, finiteNumber, makeId,
-  callSystemText,
+  usageRecorder: (project, data, options) => systemAiGateway.recordUsage(project, data, options),
   renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
-  selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
-  normalizeApiUsage, defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
+  defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
   polishTranscript: polishTranscriptWithAgent, toast
 });
 coachController = CoachSystem.createCoachSystem({
   getProject: getActiveProject, builtinCoach: localProvider,
-  callAgent: (instruction, project, kind) => byokController.callAgent(
-    instruction, project, kind, systemAiUiController.isExhausted()),
+  callAgent: async (instruction, project, kind) => {
+    try {
+      const result = await systemAiGateway.respond(kind, instruction, project);
+      systemAiUiController.render(); renderApiUsageDashboard();
+      return result;
+    } catch (error) {
+      if (project.provider === 'system') handleSystemApiError(error);
+      throw error;
+    }
+  },
   getLocale: () => state.language, getPracticeMode: () => practiceController?.getMode() || 'question',
   waitUntilReady: async () => { await window.tableTopicsCloud?.ready; },
   extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
@@ -327,8 +333,10 @@ practiceController = PracticeController.createPracticeController({
 
 function getActiveProject() {
   const current = aiSettingsOwner.getActiveProject();
-  return byokController.getActiveProject(current,
-    Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemAiUiController?.isExhausted());
+  let provider = SystemAI.selectProvider({ signedIn: Boolean(window.tableTopicsCloud?.isSignedIn?.()),
+    enableByok: ENABLE_BYOK, project: current });
+  if (provider === 'system' && systemAiUiController?.isExhausted()) provider = 'builtin';
+  return current.provider === provider ? current : aiSettingsOwner.getProjectFor(provider) || current;
 }
 function managedProject(provider) {
   return aiSettingsOwner.getProjectFor(provider);
@@ -377,7 +385,9 @@ const systemAiGateway = SystemAIGateway.createSystemAiGateway({
   getSystemProject: () => managedProject('system'),
   systemAiUi: { setBalance: (...args) => systemAiUiController.setBalance(...args),
     markExhausted: (...args) => systemAiUiController.markExhausted(...args) },
-  tokenController, normalizeUsage: normalizeApiUsage, makeId, t
+  tokenController, normalizeUsage: normalizeApiUsage, makeId, t,
+  enabled: ENABLE_BYOK, byok: byokController,
+  isCreditExhausted: () => systemAiUiController?.isExhausted()
 });
 systemAiUiController = SystemAIUI.createSystemAiUiController({
   getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
@@ -476,17 +486,6 @@ function initTranslate() {
     storage: localStorage, makeId, authEvents: window,
   });
   translateController.initialize();
-}
-
-async function callSystemText(instruction, project, kind) {
-  try {
-    const text = await systemAiGateway.respond(kind, instruction, project);
-    systemAiUiController.render(); renderApiUsageDashboard();
-    return text;
-  } catch (error) {
-    handleSystemApiError(error);
-    throw error;
-  }
 }
 
 function handleSystemApiError(error) {
@@ -662,7 +661,10 @@ function updateCharCount() {
     ? count + ' characters' : count + ' ' + String.fromCharCode(0x5b57);
 }
 async function transcribeAudioBlobV2(blob, project) {
-  return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
+  if (project.provider === 'system') return transcribeWithSystem(blob, project);
+  return systemAiGateway.transcribe(blob, project).then(text => {
+    renderApiUsageDashboard(); return text;
+  });
 }
 function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
 function hasPendingAuthCallback(){

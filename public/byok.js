@@ -76,10 +76,10 @@
   };
 
   function create({ enabled = false, document, fetch, repository, settings,
-    getActiveProject, getManagedProject, getLocale, t, ui, escapeHtml, safeUrl,
-    finiteNumber, makeId, callSystemText, renderSystemUsageDashboard,
-    renderManagedProjectSettings, saveManagedProject, selectProvider, interpretResponse,
-    normalizeApiUsage, defaultPrompts,
+    getActiveProject, getLocale, t, ui, escapeHtml, safeUrl,
+    finiteNumber, makeId, usageRecorder, renderSystemUsageDashboard,
+    renderManagedProjectSettings, saveManagedProject,
+    defaultPrompts,
     polishTranscript, toast }) {
     const $ = selector => document.querySelector(selector);
     const providerDefaults = provider => provider === 'openai'
@@ -180,24 +180,13 @@
           : ui('失敗', 'Failed')}</span>${item.error ? `<small class="api-call-error" ` +
           `title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</small>` : ''}</td></tr>`;
     }
-    function recordApiUsage(project, { usage = {}, status = 'success', error = '',
-      kind = 'agent', startedAt = Date.now() } = {}) {
-      const tokens = normalizeApiUsage(usage);
-      const inputRate = Math.max(0, Number(project.inputTokenRate) || 0);
-      const outputRate = Math.max(0, Number(project.outputTokenRate) || 0);
-      const estimatedCost = tokens.inputTokens / 1e6 * inputRate + tokens.outputTokens / 1e6 * outputRate;
-      repository.appendUsage({ id: makeId('usage'), createdAt: new Date().toISOString(),
-        projectId: project.id || '', projectName: project.name || '', provider: project.provider || '',
-        model: project.model || '', kind, status, error: String(error || ''), ...tokens,
-        inputRate, outputRate, estimatedCost, priced: Boolean(inputRate || outputRate),
-        durationMs: Date.now() - startedAt });
-      renderApiUsageDashboard();
-    }
-    async function callAgent(instruction, project, kind = 'agent', creditExhausted = false) {
-      if (project.provider === 'system') return callSystemText(instruction, project, kind);
+    function recordUsage(project, data, options) { return usageRecorder(project, data, options); }
+    async function respond(instruction, project, kind = 'agent') {
+      if (project.provider === 'system') {
+        throw new TypeError('System AI requests must use the gateway');
+      }
       if (!enabled) {
-        throw Object.assign(new Error(t('systemAi.signInHint')),
-          interpretResponse(creditExhausted ? 402 : 401));
+        throw Object.assign(new Error('BYOK is disabled'), { code: 'byok_disabled' });
       }
       if (!project.apiKey || !project.endpoint || !project.model) {
         throw new Error('Please configure an API key, endpoint, and model.');
@@ -212,15 +201,15 @@
         data = await response.json().catch(() => ({}));
         if (!response.ok) {
           const message = data?.error?.message || data?.message || `API error ${response.status}`;
-          recordApiUsage(project, { usage: data?.usage, status: 'error', error: message, startedAt });
+          recordUsage(project, data, { kind, status: 'error', error: message, startedAt });
           recorded = true;
           throw new Error(message);
         }
-        recordApiUsage(project, { usage: data?.usage, status: 'success', startedAt });
+        recordUsage(project, data, { kind, status: 'success', startedAt });
         recorded = true;
         return responseText(project.provider, data);
       } catch (error) {
-        if (!recorded) recordApiUsage(project, { status: 'error', error: error.message, startedAt });
+        if (!recorded) recordUsage(project, {}, { kind, status: 'error', error: error.message, startedAt });
         throw error;
       }
     }
@@ -408,7 +397,7 @@
       button.disabled = true;
       button.textContent = ui('測試中…', 'Testing…');
       const startedAt = Date.now();
-      Promise.race([callAgent('Reply with only OK.', draft), new Promise((_, reject) =>
+      Promise.race([respond('Reply with only OK.', draft), new Promise((_, reject) =>
         setTimeout(() => reject(new Error(ui('連線逾時（20 秒）', 'Connection timed out after 20 seconds'))), 20000))])
         .then(() => setStatus('success', ui('API 連線成功', 'API connection successful'),
           ui('API Key、Endpoint 與模型均可使用。', 'The API key, endpoint, and model are working.')))
@@ -418,8 +407,10 @@
           button.textContent = ui('測試連線', 'Test connection');
         });
     }
-    async function transcribeAudioBlobV2(blob, project, systemTranscribe) {
-      if (!enabled || project.provider === 'system') return systemTranscribe(blob, project);
+    async function transcribeAudioBlobV2(blob, project) {
+      if (!enabled || project.provider === 'system') {
+        throw Object.assign(new Error('BYOK transcription is unavailable'), { code: 'byok_disabled' });
+      }
       setTranscriptionApiStatus(ui(`正在呼叫 Audio API：${project.transcriptionModel}`,
         `Calling Audio API: ${project.transcriptionModel}`), 'calling');
       $('#recordStatus').textContent = ui('第一階段：Audio-to-Text 進行中',
@@ -440,8 +431,8 @@
           headers: { Authorization: `Bearer ${project.apiKey}` }, body: form });
         const data = await response.json().catch(() => ({}));
         const message = data?.error?.message || data?.message || `HTTP ${response.status}`;
-        recordApiUsage({ ...project, model: project.transcriptionModel }, {
-          usage: data?.usage, status: response.ok ? 'success' : 'error',
+        recordUsage({ ...project, model: project.transcriptionModel }, data, {
+          status: response.ok ? 'success' : 'error',
           error: response.ok ? '' : message, kind: 'transcription', startedAt });
         if (!response.ok) throw new Error(message);
         const rawText = String(data.text || data.transcript || data.output_text || '').trim();
@@ -473,13 +464,7 @@
     function refreshManagedSettings(fallback) {
       if (!enabled) fallback();
     }
-    function getProjectForProvider(current, signedIn, creditExhausted) {
-      let selected = selectProvider({ signedIn, enableByok: enabled, project: current });
-      if (selected === 'system' && creditExhausted) selected = 'builtin';
-      return enabled && current?.provider === selected ? current : getManagedProject(selected);
-    }
-    return { initialize, initializeSettings, getActiveProject: getProjectForProvider,
-      callAgent, recordApiUsage, renderApiUsageDashboard, renderProjectSettings,
+    return { initialize, initializeSettings, respond, renderApiUsageDashboard, renderProjectSettings,
       syncTranscriptionQuickPicker, providerDefaults, applySelectedModelPricing,
       changeTranscriptionMode, refreshManagedSettings, transcribeAudioBlobV2 };
   }

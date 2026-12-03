@@ -4,7 +4,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   function createSystemAiGateway({ SystemAI, fetch, getAccessToken, getOwner, repository,
     getSystemProject, systemAiUi, tokenController, normalizeUsage, makeId,
-    now = () => Date.now(), t }) {
+    now = () => Date.now(), t, enabled = false, byok = null,
+    isCreditExhausted = () => false }) {
     function createOwnerClient(owner, clientFactory) {
       return SystemAI.createOwnerClient({ fetch, getAccessToken, getOwner, owner, clientFactory });
     }
@@ -39,12 +40,24 @@
         throw error;
       }
     }
+    function unavailable() {
+      const error = SystemAI.interpretResponse(isCreditExhausted() ? 402 : 401);
+      throw Object.assign(new Error(error.messageKey), error);
+    }
     function respond(kind, instruction, project) {
+      if (project?.provider !== 'system') {
+        if (!enabled || !byok || project?.provider === 'builtin') return unavailable();
+        return byok.respond(instruction, project, kind);
+      }
       return run('respond', { instructions:
         `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`,
       input: instruction, kind }, project, kind).then(result => result.text);
     }
     function transcribe(blob, project) {
+      if (project?.provider !== 'system') {
+        if (!enabled || !byok || project?.provider === 'builtin') return unavailable();
+        return byok.transcribeAudioBlobV2(blob, project);
+      }
       if (SystemAI.isAudioTooLarge(blob.size)) {
         const error = Object.assign(new Error('systemAi.audioTooLarge'), {
           code: 'audio_too_large', messageKey: 'systemAi.audioTooLarge'

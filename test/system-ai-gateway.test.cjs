@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const SystemAI = require('../public/system-ai.js');
 const Gateway = require('../public/system-ai-gateway.js');
 
-function fixture({ status = 200, changeOwnerAfterResponse = false } = {}) {
+function fixture({ status = 200, changeOwnerAfterResponse = false, enabled = false, byok = null } = {}) {
   let owner = 'member-one';
   const records = [], balances = [], checkIns = [];
   let refreshes = 0, exhausted = null;
@@ -15,6 +15,7 @@ function fixture({ status = 200, changeOwnerAfterResponse = false } = {}) {
       balance: { exhausted: false }, checkIn: { awarded: true } }, { status });
   };
   const gateway = Gateway.createSystemAiGateway({ SystemAI, fetch, getOwner: () => owner,
+    enabled, byok, isCreditExhausted: () => false,
     getAccessToken: async () => 'token', repository,
     getSystemProject: () => ({ id: 'system', name: 'System', provider: 'system' }),
     systemAiUi: { setBalance: (balance, id) => balances.push([balance, id]),
@@ -59,4 +60,34 @@ test('credit exhaustion is marked without a toast or a usage record', async () =
     { code: 'credit_exhausted' });
   assert.equal(f.exhausted(), 'member-one');
   assert.equal(f.records.length, 0);
+});
+
+test('respond routes enabled non-system projects through BYOK without calling system AI', async () => {
+  let providerCalls = 0;
+  const f = fixture({ enabled: true, byok: { respond: async () => { providerCalls++; return 'BYOK'; } } });
+  assert.equal(await f.gateway.respond('questions', 'Question',
+    { id: 'custom', provider: 'openai' }), 'BYOK');
+  assert.equal(providerCalls, 1);
+  assert.equal(f.records.length, 0);
+});
+
+test('transcribe delegates non-system audio to BYOK only when explicitly enabled', async () => {
+  let providerCalls = 0;
+  const f = fixture({ enabled: true, byok: { transcribeAudioBlobV2: async () => {
+    providerCalls++; return 'Provider transcript';
+  } } });
+  const text = await f.gateway.transcribe(new Blob(['voice']), { provider: 'openai' });
+  assert.equal(text, 'Provider transcript');
+  assert.equal(providerCalls, 1);
+  assert.equal(f.records.length, 0);
+});
+
+test('the shared usage recorder applies configured BYOK rates without system balance effects', () => {
+  const f = fixture();
+  f.gateway.recordUsage({ id: 'custom', name: 'Custom', provider: 'openai', model: 'model',
+    inputTokenRate: 2, outputTokenRate: 4 }, { usage: { inputTokens: 1000000, outputTokens: 500000 } },
+  { kind: 'agent', startedAt: 0 });
+  assert.equal(f.records[0].estimatedCost, 4);
+  assert.equal(f.records[0].priced, true);
+  assert.equal(f.balances.length, 0);
 });
