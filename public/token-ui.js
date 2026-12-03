@@ -168,10 +168,10 @@
       if ($('#tokenDialog').open) $('#tokenDialog').close();
       render();
     }
-    function setCheckIn(value) {
+    function setCheckIn(value, { render: shouldRender = true } = {}) {
       checkIn = validCheckIn(value) && value.checkedIn
         ? { streak: value.streak, reward: value.reward } : null;
-      render();
+      if (shouldRender) render();
     }
     function listen(element, type, handler) {
       element.addEventListener(type, handler);

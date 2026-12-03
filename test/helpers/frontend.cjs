@@ -90,7 +90,8 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
   return { context, nodes, storage, get, run: (source, options) => vm.runInContext(source, context, options) };
 }
 
-function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); }, balanceFetch, tokenFetch, ...browserOptions } = {}) {
+function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); }, balanceFetch, tokenFetch,
+  loadByok = true, ...browserOptions } = {}) {
   const b = browser(browserOptions);
   b.storage.set('tableTopicsAIProjects.v1', JSON.stringify({ activeId: 'legacy', projects: [
     { id: 'legacy', name: 'Legacy project', provider: 'openai', apiKey: 'legacy-placeholder', endpoint: 'https://legacy.example.invalid' },
@@ -107,7 +108,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.context.AiSettings = require('../../public/ai-settings.js');
   b.context.SystemAIUI = require('../../public/system-ai-ui.js');
   b.context.CoachSystem = require('../../public/coach-system.js');
-  b.context.Byok = require('../../public/byok.js');
+  if (loadByok) b.context.Byok = require('../../public/byok.js');
   b.context.Navigation = require('../../public/navigation.js');
   b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };
   b.context.TokenUI = require('../../public/token-ui.js');

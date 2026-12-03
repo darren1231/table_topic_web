@@ -31,8 +31,7 @@
         const result = await createOwnerClient(owner)[method](input);
         recordUsage(project, result, { kind, startedAt, owner });
         if (kind === 'analysis') {
-          tokenController.setCheckIn(result.checkIn);
-          void tokenController.refresh();
+          tokenController.setCheckIn(result.checkIn, { render: false });
         }
         return result;
       } catch (error) {

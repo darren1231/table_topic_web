@@ -258,7 +258,7 @@ const recordingController = RecordingController.createRecordingController({
   requestAnimationFrame: callback => globalThis.requestAnimationFrame(callback), formatTimer
 });
 
-const byokController = Byok.create({
+const byokController = ENABLE_BYOK && typeof Byok !== 'undefined' ? Byok.create({
   enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
   settings: aiSettingsOwner,
   getActiveProject,
@@ -268,12 +268,16 @@ const byokController = Byok.create({
   renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
   defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
   polishTranscript: polishTranscriptWithAgent, toast
-});
+}) : null;
 coachController = CoachSystem.createCoachSystem({
   getProject: getActiveProject, builtinCoach: localProvider,
   callAgent: async (instruction, project, kind) => {
     try {
       const result = await systemAiGateway.respond(kind, instruction, project);
+      if (kind === 'analysis') {
+        tokenController.render();
+        void tokenController.refresh();
+      }
       systemAiUiController.render(); renderApiUsageDashboard();
       return result;
     } catch (error) {
@@ -351,10 +355,23 @@ function initSystemAi() {
   $('#systemAiSigninButton').onclick = () => $('#accountButton').click();
   $('#tokenExchangeUnits').value = '1';
   tokenController.initialize();
-  byokController.initialize();
+  initializeByokUi();
   window.addEventListener('tabletopics:auth', refreshSystemAiUi);
   systemAiUiController.initialize();
   refreshSystemAiUi();
+}
+
+function initializeByokUi() {
+  if (byokController) return byokController.initialize();
+  for (const id of ['providerSelect', 'endpointInput', 'apiKeyInput', 'modelSelect',
+    'transcriptionModelInput', 'transcriptionEndpointInput', 'projectNameInput']) {
+    $(`#${id}`).closest('label').classList.add('hidden');
+    $(`#${id}`).disabled = true;
+  }
+  for (const id of ['newProjectButton', 'deleteProjectButton', 'apiUsageSection',
+    'testConnectionButton', 'connectionTestStatus']) $(`#${id}`).classList.add('hidden');
+  $('.security-note')?.classList.add('hidden');
+  $('.transcription-settings .field-help')?.classList.add('hidden');
 }
 
 function ensureManagedProjects() {
@@ -366,7 +383,8 @@ function ensureManagedProjects() {
 function refreshSystemAiUi() {
   systemAiUiController?.render();
   tokenController.render();
-  byokController.refreshManagedSettings(renderManagedProjectSettings);
+  if (byokController) byokController.refreshManagedSettings(renderManagedProjectSettings);
+  else renderManagedProjectSettings();
 }
 
 function tokenClient(owner) {
@@ -579,16 +597,19 @@ function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fa
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
 function renderApiUsageDashboard() {
-  return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
+  if (byokController) return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
+  return renderSystemUsageDashboard();
 }
 function formatTokenCount(value) {
   return new Intl.NumberFormat(state.language).format(finiteNumber(value));
 }
 function renderProjectSettings() {
-  return byokController.renderProjectSettings(renderManagedProjectSettings);
+  if (byokController) return byokController.renderProjectSettings(renderManagedProjectSettings);
+  return renderManagedProjectSettings();
 }
 function syncTranscriptionQuickPicker() {
-  return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  if (byokController) return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  return syncManagedTranscriptionPicker();
 }
 function setTranscriptionApiStatus(message, type = '') {
   const element = $('#transcriptionApiStatus');
@@ -621,7 +642,8 @@ function initSettings() {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeSettingsMenu();
   });
-  byokController.initializeSettings();
+  if (byokController) byokController.initializeSettings();
+  else $('#saveProjectButton').onclick = saveManagedProject;
   const openUsage = openApiUsage;
   $('#apiUsageButton').onclick = openUsage;
   $('#openApiUsageButton').onclick = openUsage;
@@ -754,7 +776,14 @@ function init() {
   initFeedback();
   renderVersionHistory();$('#versionHistoryButton').onclick=()=>{closeSettingsMenu();renderVersionHistory();$('#versionHistoryDialog').showModal();};$('#closeVersionHistoryButton').onclick=()=>$('#versionHistoryDialog').close();
   syncTranscriptionQuickPicker();
-  $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
+  $('#transcriptionModeQuick').onchange=e=>{
+    if (byokController) return byokController.changeTranscriptionMode(e.target.value);
+    const project = getActiveProject();
+    if (project.provider === 'system') {
+      aiSettingsOwner.updateProject(project.id, { transcriptionMode: e.target.value });
+      syncManagedTranscriptionPicker();
+    }
+  };
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
   practiceStatsController.initialize();
   reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();

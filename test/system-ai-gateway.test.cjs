@@ -28,14 +28,14 @@ function fixture({ status = 200, changeOwnerAfterResponse = false, enabled = fal
     exhausted: () => exhausted, changeOwner: value => { owner = value; } };
 }
 
-test('respond records usage, refreshes system balance, and returns check-in data without rendering', async () => {
+test('respond records usage and check-in data without rendering or refreshing UI state', async () => {
   const f = fixture();
   assert.equal(await f.gateway.respond('analysis', 'Analyze me', { id: 'system', provider: 'system' }), 'Result');
   assert.equal(f.records[0].kind, 'analysis');
   assert.equal(f.records[0].estimatedCost, 0.25);
   assert.equal(f.balances.length, 1);
   assert.deepEqual(f.checkIns, [{ awarded: true }]);
-  assert.equal(f.refreshes(), 1);
+  assert.equal(f.refreshes(), 0);
 });
 
 test('transcribe and translate use the same owner-scoped usage recorder', async () => {
