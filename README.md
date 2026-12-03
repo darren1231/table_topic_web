@@ -75,8 +75,18 @@
 | `public/` | 網站本體，Vercel 只發布這個資料夾 |
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
+| `public/recording-controller.js` | Owns recording lifecycle, browser recognition, and segmented transcription. |
+| `public/token-ui.js` | 代幣 API client 與面板控制器，封裝 owner 狀態、呈現與動作流程。 |
+| `public/system-ai-ui.js` | 管理系統 AI 的帳號身分、額度狀態、餘額刷新與畫面呈現。 |
+| `public/coach-system.js` | 組裝教練提示詞並協調內建教練、系統 AI 與 BYOK，含逐字稿語言漂移保護。 |
+| `public/speech-controller.js` | 封裝朗讀語音選擇、分段佇列、播放控制及 speech 設定持久化。 |
+| `public/practice-stats-ui.js` | 管理日曆、趨勢圖、語言篩選與月份導覽的畫面狀態。 |
+| `public/practice-report.js` | 將教練報告、複習對照句與歷史詳情轉成安全的 HTML 字串。 |
+| `public/practice-controller.js` | 管理問題練習與自由講稿草稿、出題、分析、歷史提交及結果過期保護。 |
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、複習卡與用量等領域動作及隔離快照 |
-| `public/practice-script-actions.js` | 記錄講稿分析、全文檢查與轉錄的 id、帳號及 generation；結果回來時丟棄過期工作，否則透過 repository 的 `withDraft` 提交 |
+| `public/review-ui.js` | 管理複習頁與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
+| `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
+| `public/byok.js` | 封裝自備金鑰供應商請求、用量記錄、專案設定、計價與 API 轉錄。 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
 | `public/backup-import.js` | 協調已解析備份的本機多鍵提交、失敗回復及雲端待同步與重試 |
 | `public/practice-display.js` | 將舊版或不規則練習／AI 結果正規化為安全顯示資料，並在 `_displayOriginals` 保留被修正的原值 |
@@ -349,7 +359,8 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 - **額外額度**：代幣兌換的金額會加在基本額度上；兌換成功後，「API 費用」與 AI 使用資格會一起更新。
 - **用量分類**：翻譯同樣計入 AI 費用；管理員後台的用途篩選與明細新增「翻譯」分類，前台文字 AI 用量總額也包含翻譯。
 - **錄音上限**：AI 轉錄的單段音檔上限 4 MB。錄音品質固定為 32 kbps，大約可以錄 17 分鐘；被中斷的錄音會分段保留，每段各自計算上限。
-- **自備金鑰（BYOK）**：目前隱藏（`public/app.js` 的 `ENABLE_BYOK = false`）。舊的設定仍保留在使用者的裝置上，但不會被使用。
+- **自備金鑰（BYOK）**：目前停用（`public/app.js` 的 `ENABLE_BYOK = false`）。要重新啟用，將開關改為 `true`；在 AI 設定選擇供應商並填入 API Key、Endpoint 與模型。
+  API 轉錄另需轉錄模型及 Endpoint。驗證請跑 `npm test`、`npx playwright test`，並檢查 `test/byok.test.cjs` 與 `test/html-security.test.cjs`。
 
 ## 打卡與代幣
 

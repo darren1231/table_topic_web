@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./practice-data.js'));
-  else root.PracticeRepository = factory(root.PracticeData);
-})(globalThis, function (data) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./practice-data.js'), require('./review-cards.js'));
+  else root.PracticeRepository = factory(root.PracticeData, root.ReviewCards);
+})(globalThis, function (data, reviewCards) {
   const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   function freeze(value) {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -21,11 +21,16 @@
       freeze(next); write(raw); root = next; serializedRoot = raw;
       if (sync) { try { scheduleSync(root); } catch {} }
     }
-    function change(collection, action) {
+    function changeMany(collections, action) {
       idle();
-      const next = { ...root, [collection]: root[collection].slice() }, result = action(next);
+      const next = { ...root };
+      collections.forEach(name => { next[name] = clone(root[name]); });
+      const result = action(next);
       publish(next);
       return clone(result);
+    }
+    function change(collection, action) {
+      return changeMany([collection], action);
     }
     function withDraft(callback) {
       idle();
@@ -80,6 +85,106 @@
         change('history', next => { next.history.unshift(value); });
       },
       clearHistory() { change('history', next => { next.history = []; }); },
+      trashCards(ids, now = Date.now) {
+        return change('reviewCards', next => {
+          const changed = [];
+          next.reviewCards.forEach(card => {
+            if (!ids.includes(card.id) || card.status === 'trashed') return;
+            card.previousStatus = card.status;
+            card.status = 'trashed';
+            card.deletedAt = new Date(now()).toISOString();
+            card.updatedAt = card.deletedAt;
+            changed.push(card);
+          });
+          return { status: changed.length ? 'trashed' : 'unchanged', ids: changed.map(card => card.id), cards: changed };
+        });
+      },
+      restoreCards(ids, now = Date.now) {
+        return change('reviewCards', next => {
+          const changed = [];
+          next.reviewCards.forEach(card => {
+            if (!ids.includes(card.id) || card.status !== 'trashed') return;
+            card.status = ['active', 'archived'].includes(card.previousStatus)
+              ? card.previousStatus : 'active';
+            delete card.deletedAt;
+            delete card.previousStatus;
+            card.updatedAt = new Date(now()).toISOString();
+            changed.push(card);
+          });
+          return { status: changed.length ? 'restored' : 'unchanged',
+            ids: changed.map(card => card.id), cards: changed };
+        });
+      },
+      emptyTrash(ids = root.reviewCards.filter(card => card.status === 'trashed')
+        .map(card => card.id)) {
+        return changeMany(['reviewCards', 'reviewEvents'], next => {
+          const selected = new Set(ids);
+          const deleted = next.reviewCards.filter(card => card.status === 'trashed'
+            && selected.has(card.id));
+          const deletedIds = new Set(deleted.map(card => card.id));
+          next.reviewCards = next.reviewCards.filter(card => !deletedIds.has(card.id));
+          next.reviewEvents = next.reviewEvents.filter(event => !deletedIds.has(event.cardId));
+          return { status: deleted.length ? 'deleted' : 'unchanged',
+            ids: [...deletedIds] };
+        });
+      },
+      deleteCards(ids) {
+        return changeMany(['reviewCards', 'reviewEvents'], next => {
+          const selected = new Set(ids);
+          const deleted = next.reviewCards.filter(card => selected.has(card.id));
+          next.reviewCards = next.reviewCards.filter(card => !selected.has(card.id));
+          next.reviewEvents = next.reviewEvents.filter(event => !selected.has(event.cardId));
+          return { status: deleted.length ? 'deleted' : 'unchanged',
+            ids: deleted.map(card => card.id) };
+        });
+      },
+      bulkSetStatus(ids, status, now = Date.now) {
+        if (!['active', 'archived'].includes(status)) throw new TypeError('Invalid card status');
+        return change('reviewCards', next => {
+          const selected = new Set(ids);
+          const changed = next.reviewCards.filter(card => selected.has(card.id));
+          reviewCards.bulkSetStatus(next.reviewCards, ids, status, now);
+          return { status: changed.length ? 'updated' : 'unchanged',
+            ids: changed.map(card => card.id) };
+        });
+      },
+      bulkSetDueDate(ids, value, now = Date.now) {
+        const localDate = new Date(String(value) + 'T09:00:00');
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)
+          || Number.isNaN(localDate.getTime())) throw new TypeError('Invalid review date');
+        return change('reviewCards', next => {
+          const selected = new Set(ids);
+          const changed = next.reviewCards.filter(card => selected.has(card.id)
+            && card.status !== 'trashed');
+          reviewCards.bulkSetDueDate(next.reviewCards, selected, value, now);
+          return { status: changed.length ? 'updated' : 'unchanged',
+            ids: changed.map(card => card.id) };
+        });
+      },
+      updateCard(id, changes, { now = Date.now } = {}) {
+        const fields = new Set(['label', 'language', 'topic', 'tags', 'before', 'after',
+          'grammarIssue', 'grammarExplanation', 'grammarRule', 'grammarExample', 'status', 'dueAt']);
+        if (!changes || typeof changes !== 'object'
+          || Object.keys(changes).some(key => !fields.has(key))) throw new TypeError('Invalid card changes');
+        return change('reviewCards', next => {
+          const card = next.reviewCards.find(item => item.id === id && item.status !== 'trashed');
+          if (!card) return { status: 'unchanged' };
+          Object.assign(card, clone(changes), { updatedAt: new Date(now()).toISOString() });
+          checkEntry('reviewCards', card);
+          return { status: 'updated', card };
+        });
+      },
+      rateCard(id, rating, { now = Date.now, makeId = () => `review_${Date.now()}` } = {}) {
+        return changeMany(['reviewCards', 'reviewEvents'], next => {
+          const card = next.reviewCards.find(item => item.id === id && item.status === 'active');
+          if (!card) return { status: 'unchanged' };
+          const previousIntervalDays = reviewCards.rateReview(card, rating, now);
+          const event = { id: makeId(), cardId: card.id, rating, reviewedAt: card.lastReviewedAt,
+            previousIntervalDays, nextDueAt: card.dueAt };
+          next.reviewEvents.push(event);
+          return { status: 'rated', card, event };
+        });
+      },
       addReviewCard(entry) {
         const value = clone(entry); checkEntry('reviewCards', value);
         const text = value => typeof value === 'string' ? value.trim().normalize('NFC') : '';
@@ -93,18 +198,9 @@
         return { status: 'added', card: clone(value) };
       },
       restoreReviewCard(id) {
-        return change('reviewCards', next => {
-          const index = next.reviewCards.findIndex(item => item.id === id);
-          if (index < 0) return { status: 'unchanged' };
-          const card = { ...next.reviewCards[index] };
-          if (!card || card.status !== 'trashed') return { status: 'unchanged', card };
-          next.reviewCards[index] = card;
-          card.status = ['active', 'archived'].includes(card.previousStatus) ? card.previousStatus : 'active';
-          delete card.deletedAt;
-          delete card.previousStatus;
-          card.updatedAt = new Date().toISOString();
-          return { status: 'restored', card };
-        });
+        const result = this.restoreCards([id]);
+        const card = result.cards?.[0] || root.reviewCards.find(item => item.id === id);
+        return { status: result.status, card };
       },
       appendUsage(entry) {
         const value = clone(entry); checkEntry('apiUsage', value);

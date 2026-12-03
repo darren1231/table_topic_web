@@ -8,6 +8,7 @@ class Element {
   constructor(tag = 'div') {
     this.tagName = tag.toUpperCase(); this.children = []; this.value = ''; this.textContent = '';
     this.dataset = {}; this.style = {}; this.attributes = {}; this.htmlWrites = 0;
+    this.listeners = new Map();
     const classes = new Set();
     this.classList = { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value),
       toggle(value, force = !classes.has(value)) { if (force) classes.add(value); else classes.delete(value); return force; } };
@@ -22,8 +23,17 @@ class Element {
   closest() { return this.label ||= new Element('label'); }
   querySelector() { return this.nested ||= new Element(); }
   querySelectorAll() { return []; }
-  addEventListener() {}
-  click() { this.onclick?.(); }
+  addEventListener(name, listener) {
+    this.listeners.set(name, [...(this.listeners.get(name) || []), listener]);
+  }
+  removeEventListener(name, listener) {
+    this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== listener));
+  }
+  click() {
+    const event = { type: 'click', target: this, preventDefault() {}, stopPropagation() {} };
+    this.onclick?.(event);
+    for (const listener of this.listeners.get('click') || []) listener(event);
+  }
   showModal() { this.open = true; }
   close() { this.open = false; }
   scrollIntoView(options) { this.lastScroll = options; }
@@ -44,15 +54,18 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
     location: null,
     scrollTo() {},
     addEventListener(name, listener) { events.set(name, [...(events.get(name) || []), listener]); },
+    removeEventListener(name, listener) { events.set(name, (events.get(name) || []).filter(item => item !== listener)); },
     dispatchEvent(event) { for (const listener of events.get(event.type) || []) listener(event); },
   };
   const context = vm.createContext({
     window, document: { visibilityState: 'visible', querySelector: get, querySelectorAll: () => [], getElementById: id => get(`#${id}`), createElement,
       addEventListener(name, listener) { const key = `document:${name}`; events.set(key, [...(events.get(key) || []), listener]); },
+      removeEventListener(name, listener) { const key = `document:${name}`; events.set(key, (events.get(key) || []).filter(item => item !== listener)); },
       dispatchEvent(event) { for (const listener of events.get(`document:${event.type}`) || []) listener(event); } },
     localStorage, sessionStorage: localStorage, console, Blob, FormData, Response, Request, URL, URLSearchParams, Intl,
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    requestAnimationFrame: callback => callback(),
     location: { hash: '', origin: 'https://app.example.invalid', pathname: '/' },
     I18n: { ready: new Promise(() => {}), fromSource: (source, english) => english || source,
       setLocale() {}, apply() {},
@@ -60,8 +73,10 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
       questionTemplates: () => [topic => `Question about ${topic}`],
       translate(key, variables = {}) { return Object.entries(variables).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), messages[key] || key); } },
     SpeechUtils: require('../../public/speech-utils.js'), CoachResultUtils: require('../../public/coach-result-utils.js'),
+    SpeechController: require('../../public/speech-controller.js'),
     WakeLock: require('../../public/wake-lock.js'),
     RecordingSession: require('../../public/recording-session.js'),
+    RecordingController: require('../../public/recording-controller.js'),
   });
   window.location = context.location;
   if (now !== undefined) {
@@ -75,7 +90,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
   return { context, nodes, storage, get, run: (source, options) => vm.runInContext(source, context, options) };
 }
 
-function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); }, balanceFetch, tokenFetch, enableByok = false, ...browserOptions } = {}) {
+function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); }, balanceFetch, tokenFetch, ...browserOptions } = {}) {
   const b = browser(browserOptions);
   b.storage.set('tableTopicsAIProjects.v1', JSON.stringify({ activeId: 'legacy', projects: [
     { id: 'legacy', name: 'Legacy project', provider: 'openai', apiKey: 'legacy-placeholder', endpoint: 'https://legacy.example.invalid' },
@@ -88,12 +103,17 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
     scheduleSync() {},
   };
   b.context.SystemAI = require('../../public/system-ai.js');
+  b.context.SystemAIUI = require('../../public/system-ai-ui.js');
+  b.context.CoachSystem = require('../../public/coach-system.js');
+  b.context.Byok = require('../../public/byok.js');
   b.context.Navigation = require('../../public/navigation.js');
   b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };
   b.context.TokenUI = require('../../public/token-ui.js');
   b.context.FeedbackUI = require('../../public/feedback-ui.js');
   b.context.BackupImport = require('../../public/backup-import.js');
   b.context.PracticeRepository = require('../../public/practice-repository.js');
+  b.context.ReviewUI = require('../../public/review-ui.js');
+  b.context.RecordingController = require('../../public/recording-controller.js');
   b.context.PracticeScriptActions = require('../../public/practice-script-actions.js');
   b.context.StorageRecovery = require('../../public/storage-recovery.js');
   b.context.UsageStats = require('../../public/usage-stats.js');
@@ -116,12 +136,14 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.run(fs.readFileSync(path.join(publicDir, 'review-cards.js'), 'utf8'), { filename: path.join(publicDir, 'review-cards.js') });
   b.context.ReviewCardPresentation = require('../../public/review-card-presentation.js');
   b.context.PracticeDisplay = require('../../public/practice-display.js');
+  b.context.PracticeStatsUI = require('../../public/practice-stats-ui.js');
+  b.context.PracticeReport = require('../../public/practice-report.js');
+  b.context.PracticeController = require('../../public/practice-controller.js');
   b.run(fs.readFileSync(path.join(publicDir, 'practice-data.js'), 'utf8'), { filename: path.join(publicDir, 'practice-data.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'coach-parsing.js'), 'utf8'), { filename: path.join(publicDir, 'coach-parsing.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'builtin-coach.js'), 'utf8'), { filename: path.join(publicDir, 'builtin-coach.js') });
   const source = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
-  // Exercise hidden BYOK renderers without changing the production feature flag.
-  b.run(enableByok ? source.replace('const ENABLE_BYOK = false;', 'const ENABLE_BYOK = true;') : source, { filename: path.join(publicDir, 'app.js') });
+  b.run(source, { filename: path.join(publicDir, 'app.js') });
   b.run('ensureDataSchema(); initSystemAi();');
   const run = b.run;
   b.run = (source, options) => run(`{ const saved = practiceRepository.getReadOnlySnapshot(); ${source}\n}`, options);

@@ -81,6 +81,25 @@
     };
   }
 
+  function createOwnerClient({ fetch, getAccessToken, getOwner, owner }) {
+    const client = createClient({ fetch, getAccessToken: async () => {
+      if (getOwner() !== owner) return null;
+      const token = await getAccessToken();
+      return getOwner() === owner ? token : null;
+    } });
+    async function invoke(method, input) {
+      const result = await client[method](input);
+      if (getOwner() !== owner) throw failure(interpretResponse(401));
+      return result;
+    }
+    return {
+      balance: () => invoke('balance'),
+      respond: input => invoke('respond', input),
+      translate: input => invoke('translate', input),
+      transcribe: input => invoke('transcribe', input),
+    };
+  }
+
   function prepareSettings(settings, t) {
     const projects = settings.projects.map(project => ({ ...project }));
     for (const provider of ['builtin', 'system']) {
@@ -92,5 +111,6 @@
     }
     return { ...settings, projects };
   }
-  return { selectProvider, interpretResponse, isAudioTooLarge, recorderOptions, createClient, prepareSettings };
+  return { selectProvider, interpretResponse, isAudioTooLarge, recorderOptions, createClient,
+    createOwnerClient, prepareSettings };
 });

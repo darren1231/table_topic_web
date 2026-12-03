@@ -1,0 +1,46 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { renderCoachReportHtml, renderHistoryDetailHtml } = require('../public/practice-report.js');
+
+const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const labels = {
+  english: false, improvementTitle: '改善重點', comparisonLabel: '句子優化',
+  addToReview: '加入複習', before: '原句', after: '改後',
+  grammarCorrect: 'Grammar correct', grammarNote: 'Grammar note',
+  originalNote: '原稿說明', improvedNote: '改後說明', summary: '教練總評',
+  improvements: '逐點改進', comparisons: '原句與優化句對照',
+  rewritten: '改進後的完整 1–2 分鐘稿', listen: '聆聽文章', stop: '停止',
+  voice: '語音', chooseVoice: '選擇朗讀語音', defaultVoice: '裝置預設語音',
+  speed: '速度', chooseSpeed: '選擇朗讀速度',
+  speechNote: '自然度取決於裝置已安裝的語音。', scores: '分項評分',
+  scoreItem: '評分項目', original: '原稿', improved: '改進後',
+  overall: '整體', structure: '結構', detail: '具體', fluency: '流暢',
+  yourAnswer: '你的回答', missingTranscript: '舊紀錄沒有保存逐字稿',
+  strength: '做得好的地方', improve: '改善方式', missingFeedback: '舊紀錄沒有保存這項回饋'
+};
+
+test('coach report renderer returns escaped HTML and marks already-added comparisons', () => {
+  const html = renderCoachReportHtml({
+    _historyId: 'h1', summary: '<script>x</script>', rewritten: 'A better answer',
+    overall: 70, improvedOverall: 90,
+    improvements: [{ title: '<b>Title</b>', detail: 'Safe & clear' }],
+    comparisons: [{ before: '<img src=x>', after: 'Better', grammarRule: 'Rule' }],
+    scoreDetails: [{ name: 'Flow', before: 70, after: 90, beforeNote: 'old', afterNote: 'new' }]
+  }, { addedIds: ['h1:0'], labels, escapeHtml, finiteNumber: value => Number(value) || 0 });
+  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
+  assert.match(html, /&lt;img src=x&gt;/);
+  assert.match(html, /data-review-index="0" checked/);
+  assert.doesNotMatch(html, /<script>|<img src=x>/);
+});
+
+test('history detail renderer escapes saved text and keeps score fallback', () => {
+  const html = renderHistoryDetailHtml({
+    question: '<svg onload=x>', topic: 'Topic', date: '2026-11-10', score: 85,
+    answer: 'Answer <b>', metrics: { structure: 80, detail: null, fluency: 90 }
+  }, { labels, escapeHtml, finiteNumber: value => Number(value) || 0 });
+  assert.match(html, /&lt;svg onload=x&gt;/);
+  assert.match(html, /Answer &lt;b&gt;/);
+  assert.match(html, /<b>--<\/b>/);
+  assert.doesNotMatch(html, /<svg|<b>Answer/);
+});

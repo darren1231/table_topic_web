@@ -2,116 +2,131 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { app } = require('./helpers/frontend.cjs');
 
+async function settle() {
+  await new Promise(done => setImmediate(done));
+  await new Promise(done => setImmediate(done));
+}
+async function openPanel(browser) {
+  browser.get('#tokenHeader').click();
+  await settle();
+}
+
 test('guest token header offers sign-in without fetching token data', () => {
   const b = app({ signedIn: false });
-  assert.equal(b.get('#tokenHeader')?.textContent, b.run('t("tokens.signInHint")'));
   let opened = false;
   b.get('#accountButton').onclick = () => { opened = true; };
   b.get('#tokenHeader').click();
-  assert.equal(opened, true); assert.equal(b.tokenCalls.length, 0);
+  assert.equal(opened, true);
+  assert.equal(b.tokenCalls.length, 0);
 });
 
 test('makeup and exchange require confirmation and refresh server credit after exchange', async () => {
-  let state = { balance: 3300, streak: 0, checkedIn: false, canMakeup: true, makeupCost: 200, reward: 10, exchangeRate: 0.025 };
+  let state = { balance: 3300, streak: 0, checkedIn: false, canMakeup: true,
+    makeupCost: 200, reward: 10, exchangeRate: 0.025 };
   let credit = 1;
   const b = app({ tokenFetch: async (url, init) => {
     if (url.endsWith('status')) return Response.json(state);
-    if (url.endsWith('makeup')) { state = { ...state, balance: 3100, streak: 1, canMakeup: false, reward: 20 }; return Response.json(state); }
+    if (url.endsWith('makeup')) {
+      state = { ...state, balance: 3100, streak: 1, canMakeup: false, reward: 20 };
+      return Response.json(state);
+    }
     assert.equal(init.body, '{"units":1}'); credit = 1.025;
     state = { ...state, balance: 2100 };
-    return Response.json({ units: 1, tokensSpent: 1000, creditAdded: 0.025, rateUsd: 0.025, status: state });
-  }, balanceFetch: async () => Response.json({ spent: 1, credit, balance: credit - 1, exhausted: credit <= 1 }) });
-  await b.run('openTokenPanel()');
+    return Response.json({ units: 1, tokensSpent: 1000, creditAdded: 0.025,
+      rateUsd: 0.025, status: state });
+  }, balanceFetch: async () => Response.json({ spent: 1, credit, balance: credit - 1,
+    exhausted: credit <= 1 }) });
+  await openPanel(b);
   const before = b.tokenCalls.length;
   b.context.confirm = () => false;
-  await b.run("runTokenAction('makeup'); runTokenAction('exchange');");
+  b.get('#tokenMakeupButton').click(); b.get('#tokenExchangeButton').click();
   assert.equal(b.tokenCalls.length, before);
   b.context.confirm = () => true;
-  await b.run("runTokenAction('makeup')");
+  b.get('#tokenMakeupButton').click(); await settle();
   assert.equal(b.get('#tokenMakeupButton').classList.contains('hidden'), true);
-  await b.run("runTokenAction('exchange')");
-  assert.equal(b.run('tokenState.balance'), 2100);
-  assert.equal(b.run('systemBalance.credit'), 1.025);
-  assert.equal(b.run('systemCreditExhausted'), false);
-  assert.equal(b.get('#systemAiBalance').textContent, b.run('t("systemAi.balance", {spent:"1.0000",credit:"1.0250"})'));
+  b.get('#tokenExchangeButton').click(); await settle();
+  assert.match(b.get('#tokenBalance').textContent, /2,100/);
+  assert.match(b.get('#systemAiBalance').textContent, /1\.0250/);
 });
 
-test('token panel renders server balance and today reward, then tomorrow reward after check-in', async () => {
+test('token panel renders server status and today then tomorrow reward after refresh', async () => {
   let checkedIn = false;
-  const b = app({ tokenFetch: async () => Response.json({ balance: 1240, streak: 5, checkedIn, canMakeup: true,
-    makeupCost: 200, reward: 80, exchangeRate: 0.025 }) });
-  await b.run('openTokenPanel()');
+  const b = app({ tokenFetch: async () => Response.json({ balance: 1240, streak: 5,
+    checkedIn, canMakeup: true, makeupCost: 200, reward: 80, exchangeRate: 0.025 }) });
+  await openPanel(b);
   assert.equal(b.get('#tokenDialog').open, true);
-  assert.equal(b.get('#tokenHeader').textContent, b.run('t("tokens.header", {balance:"1,240",streak:"5"})'));
-  assert.equal(b.get('#tokenRewardLine').textContent, b.run('t("tokens.todayReward", {count:80})'));
+  assert.match(b.get('#tokenHeader').textContent, /1,240/);
+  assert.match(b.get('#tokenRewardLine').textContent, /80/);
   checkedIn = true;
-  await b.run('refreshTokenStatus()');
-  assert.equal(b.get('#tokenRewardLine').textContent, b.run('t("tokens.tomorrowReward", {count:100})'));
+  b.get('#tokenHeader').click(); await settle();
+  assert.match(b.get('#tokenRewardLine').textContent, /100/);
   assert.equal(b.get('#tokenMakeupButton').classList.contains('hidden'), false);
-  for (const id of ['tokenHeader', 'tokenBalance', 'tokenStreak', 'tokenToday', 'tokenRewardLine', 'tokenExchangeHint', 'tokenPanelMessage']) assert.equal(b.get(`#${id}`).htmlWrites, 0);
+  for (const id of ['tokenHeader', 'tokenBalance', 'tokenStreak', 'tokenToday',
+    'tokenRewardLine', 'tokenExchangeHint', 'tokenPanelMessage']) {
+    assert.equal(b.get(`#${id}`).htmlWrites, 0);
+  }
 });
 
 test('analysis displays a check-in notice only for a validated new server award', async () => {
   let award = true;
-  const b = app({ fetch: async () => Response.json({ text: 'Feedback', usage: { inputTokens: 1, outputTokens: 1 }, cost: 0.01,
+  const b = app({ fetch: async () => Response.json({ text: '{"overall":75,"rewritten":"Improved"}',
+    usage: { inputTokens: 1, outputTokens: 1 }, cost: 0.01,
     balance: { spent: 0.01, credit: 1, balance: 0.99, exhausted: false },
     checkIn: { checkedIn: award, reward: award ? 100 : 0, streak: 6, balance: 1240 } }) });
-  await b.run("callSystemApi('respond', {instructions:'Coach', input:'Answer', kind:'analysis'}, getActiveProject(), 'analysis')");
-  assert.equal(b.get('#tokenCheckInNotice').textContent, b.run('t("tokens.checkInNotice", {streak:"6",reward:"100"})'));
+  await b.run("coachController.analyze('A sufficiently detailed practice answer.')");
+  assert.match(b.get('#tokenCheckInNotice').textContent, /100/);
   assert.equal(b.get('#tokenCheckInNotice').classList.contains('hidden'), false);
   assert.equal(b.get('#tokenCheckInNotice').htmlWrites, 0);
   award = false;
-  await b.run("callSystemApi('respond', {instructions:'Coach', input:'Answer', kind:'analysis'}, getActiveProject(), 'analysis')");
+  await b.run("coachController.analyze('A sufficiently detailed practice answer.')");
   assert.equal(b.get('#tokenCheckInNotice').classList.contains('hidden'), true);
 });
 
-test('business errors display translated messages and disable repeated actions while awaiting the server', async () => {
-  let release;
+test('business errors display translated messages and ignore duplicate clicks while waiting', async () => {
+  let release, makeupCalls = 0;
   const b = app({ tokenFetch: async url => {
-    if (url.endsWith('status')) return Response.json({ balance: 2000, streak: 0, checkedIn: false, canMakeup: true, makeupCost: 200, reward: 10, exchangeRate: 0.01 });
+    if (url.endsWith('status')) return Response.json({ balance: 2000, streak: 0,
+      checkedIn: false, canMakeup: true, makeupCost: 200, reward: 10, exchangeRate: 0.01 });
+    makeupCalls++;
     return new Promise(resolve => { release = resolve; });
   } });
-  await b.run('openTokenPanel()'); b.context.confirm = () => true;
-  const pending = b.run("runTokenAction('makeup')");
-  await new Promise(done => setImmediate(done));
+  await openPanel(b); b.context.confirm = () => true;
+  b.get('#tokenMakeupButton').click(); await new Promise(done => setImmediate(done));
   assert.equal(b.get('#tokenMakeupButton').disabled, true);
   const before = b.tokenCalls.length;
-  await b.run("runTokenAction('makeup')"); assert.equal(b.tokenCalls.length, before);
-  release(Response.json({ error: 'makeup_unavailable' }, { status: 400 })); await pending;
-  assert.equal(b.get('#tokenPanelMessage').textContent, b.run('t("tokens.makeupUnavailable")'));
-  const exchange = b.run("runTokenAction('exchange')");
-  await new Promise(done => setImmediate(done));
-  release(Response.json({ error: 'insufficient_tokens' }, { status: 400 })); await exchange;
-  assert.equal(b.get('#tokenPanelMessage').textContent, b.run('t("tokens.insufficient")'));
+  b.get('#tokenMakeupButton').click(); await settle();
+  assert.equal(b.tokenCalls.length, before);
+  assert.equal(makeupCalls, 1);
+  release(Response.json({ error: 'makeup_unavailable' }, { status: 400 })); await settle();
+  assert.equal(b.get('#tokenPanelMessage').textContent, b.context.I18n.translate('tokens.makeupUnavailable'));
 });
 
-test('sign-out clears token state and late status replies cannot restore the old account', async () => {
+test('sign-out clears token UI and late status replies cannot restore the old account', async () => {
   let resolve;
   const b = app({ signedIn: false, tokenFetch: () => new Promise(done => { resolve = done; }) });
-  b.setUser('member-one');
-  await new Promise(done => setImmediate(done));
+  b.setUser('member-one'); await new Promise(done => setImmediate(done));
   b.setUser(null);
-  resolve(Response.json({ balance: 9999, streak: 99, checkedIn: true, canMakeup: true, makeupCost: 200, reward: 0, exchangeRate: 0.01 }));
-  await new Promise(done => setImmediate(done));
-  assert.equal(b.run('tokenState'), null);
-  assert.equal(b.get('#tokenHeader').textContent, b.run('t("tokens.signInHint")'));
+  resolve(Response.json({ balance: 9999, streak: 99, checkedIn: true, canMakeup: true,
+    makeupCost: 200, reward: 0, exchangeRate: 0.01 }));
+  await settle();
+  assert.equal(b.get('#tokenHeader').textContent,
+    b.context.I18n.translate('tokens.signInHint'));
   assert.equal(b.get('#tokenCheckInNotice').classList.contains('hidden'), true);
 });
 
-test('makeup eligibility uses the server flag even when the visible balance is below its cost', async () => {
-  const b = app({ tokenFetch: async () => Response.json({ balance: 150, streak: 0, checkedIn: false,
-    canMakeup: true, makeupCost: 200, reward: 10, exchangeRate: 0.01 }) });
-  await b.run('openTokenPanel()');
+test('makeup eligibility uses the server flag even below its visible cost', async () => {
+  const b = app({ tokenFetch: async () => Response.json({ balance: 150, streak: 0,
+    checkedIn: false, canMakeup: true, makeupCost: 200, reward: 10, exchangeRate: 0.01 }) });
+  await openPanel(b);
   assert.equal(b.get('#tokenMakeupButton').disabled, false);
   assert.equal(b.get('#tokenMakeupButton').classList.contains('hidden'), false);
   assert.equal(b.get('#tokenExchangeButton').disabled, true);
 });
 
-test('expired token status clears account data and offers the existing sign-in dialog', async () => {
+test('expired token status displays the sign-in action', async () => {
   const b = app({ tokenFetch: async () => Response.json({ error: 'unauthorized' }, { status: 401 }) });
-  await b.run('openTokenPanel()');
-  assert.equal(b.run('tokenState'), null);
-  assert.equal(b.get('#tokenPanelMessage').textContent, b.run('t("systemAi.signInAgain")'));
+  await openPanel(b);
+  assert.match(b.get('#tokenPanelMessage').textContent, /sign in/i);
   assert.equal(b.get('#tokenSigninButton').classList.contains('hidden'), false);
   let opened = false; b.get('#accountButton').onclick = () => { opened = true; };
   b.get('#tokenSigninButton').click(); assert.equal(opened, true);

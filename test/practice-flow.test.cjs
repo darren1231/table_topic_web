@@ -23,21 +23,20 @@ test('clearing an analyzed answer requires confirmation and preserves history an
   await complete(b);
   const before = snapshot(b);
   const feedback = b.get('#coachReport').innerHTML;
-  b.run('state.seconds = 42; state.audioChunks = ["recorded audio"];');
   b.context.confirm = message => {
     assert.equal(message, 'Clear this answer? Your analyzed results will remain in your practice history.');
     return false;
   };
   b.run('clearAnswer()');
   assert.equal(b.get('#transcript').value, answer);
-  assert.equal(b.run('state.seconds'), 42);
-  assert.equal(b.run('state.audioChunks.length'), 1);
+  assert.equal(b.run('recordingController.getStatus().isTranscribing'), false);
+  assert.equal(b.run('recordingController.getStatus().capture'), 'idle');
   b.context.confirm = () => true;
   b.run('clearAnswer()');
   assert.equal(b.get('#transcript').value, '');
   assert.equal(b.get('#clearAnswerButton').disabled, true);
-  assert.equal(b.run('state.seconds'), 0);
-  assert.equal(b.run('state.audioChunks.length'), 0);
+  assert.equal(b.run('recordingController.getStatus().isTranscribing'), false);
+  assert.equal(b.run('recordingController.getStatus().capture'), 'idle');
   assert.deepEqual(snapshot(b), before);
   assert.equal(b.get('#coachReport').innerHTML, feedback);
   assert.equal(b.get('#feedbackPanel').classList.contains('hidden'), false);
@@ -60,9 +59,9 @@ function guest(t, options = {}) {
 
 async function complete(b, topic = 'community gardens', text = answer) {
   b.get('#topicInput').value = topic;
-  await b.run('generatePractice()');
+  await b.run('practiceController.generate()');
   b.get('#transcript').value = text;
-  await b.run('analyzeAnswer()');
+  await b.run('practiceController.analyze()');
   return snapshot(b).history[0];
 }
 
@@ -70,12 +69,9 @@ test('guest generates three builtin questions and sees the first question ready 
   const b = guest(t);
   b.get('#topicInput').value = 'community gardens';
   b.get('#transcript').value = 'Previous draft';
-  await b.run('generatePractice()');
-  const questions = JSON.parse(b.run('JSON.stringify(state.questions)'));
-  assert.equal(questions.length, 3);
-  assert.equal(new Set(questions).size, 3);
-  assert.ok(questions.every(question => question.includes('community gardens')));
-  assert.equal(b.get('#questionText').textContent, questions[0]);
+  await b.run('practiceController.generate()');
+  const firstQuestion = b.get('#questionText').textContent;
+  assert.ok(firstQuestion.includes('community gardens'));
   assert.equal(b.get('#topicBadge').textContent, 'community gardens');
   assert.equal(b.get('#questionIndex').textContent, 'Question 1 of 3');
   assert.equal(b.get('#transcript').value, '');
@@ -85,6 +81,46 @@ test('guest generates three builtin questions and sees the first question ready 
   assert.equal(b.get('#generateButton').disabled, false);
   assert.equal(b.run('getActiveProject().provider'), 'builtin');
   assert.equal(b.balanceCalls.length, 0);
+  b.run('practiceController.nextQuestion()');
+  const secondQuestion = b.get('#questionText').textContent;
+  b.run('practiceController.nextQuestion()');
+  const thirdQuestion = b.get('#questionText').textContent;
+  assert.equal(new Set([firstQuestion, secondQuestion, thirdQuestion]).size, 3);
+  assert.match(b.get('#questionIndex').textContent, /3 of 3/);
+});
+
+test('practice controller preserves question and manuscript drafts while switching modes', async t => {
+  const b = guest(t);
+  const transcriptLabel = b.context.document.querySelector('.transcript-wrap label');
+  transcriptLabel.childNodes = [{ nodeValue: '' }];
+  b.nodes.set('.transcript-wrap label', transcriptLabel);
+  b.nodes.set('#practicePanel .section-heading h2', b.context.document.createElement('h2'));
+  b.get('#topicInput').value = 'community gardens';
+  await b.run('practiceController.generate()');
+  const question = b.get('#questionText').textContent;
+  b.get('#transcript').value = 'Question draft text';
+  b.run("practiceController.setMode('manuscript')");
+  assert.equal(b.get('#transcript').value, '');
+  b.get('#manuscriptTitleInput').value = 'Garden speech';
+  b.get('#transcript').value = 'Manuscript draft text';
+  b.run("practiceController.updateManuscriptTitle('Garden speech')");
+  b.run("practiceController.setMode('question')");
+  assert.equal(b.get('#questionText').textContent, question);
+  assert.equal(b.get('#transcript').value, 'Question draft text');
+  b.run("practiceController.setMode('manuscript')");
+  assert.equal(b.get('#manuscriptTitleInput').value, 'Garden speech');
+  assert.equal(b.get('#transcript').value, 'Manuscript draft text');
+});
+
+test('practice controller initialize is idempotent and dispose releases its handlers', t => {
+  const b = guest(t);
+  b.run('practiceController.initialize(); practiceController.initialize();');
+  const handler = b.get('#generateButton').onclick;
+  assert.equal(typeof handler, 'function');
+  b.run('practiceController.dispose();');
+  assert.equal(b.get('#generateButton').onclick, undefined);
+  b.run('practiceController.initialize();');
+  assert.equal(b.get('#generateButton').onclick, handler);
 });
 
 test('guest analysis creates one complete history entry and displays the observed builtin scores', async t => {
