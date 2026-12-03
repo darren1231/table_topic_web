@@ -361,16 +361,8 @@ function refreshSystemAiUi() {
   byokController.refreshManagedSettings(renderManagedProjectSettings);
 }
 
-function systemAiClient(owner) {
-  return SystemAI.createOwnerClient({ fetch: (...args) => fetch(...args), owner,
-    getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
-    getAccessToken: () => window.tableTopicsCloud?.getAccessToken?.() });
-}
 function tokenClient(owner) {
-  return TokenUI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
-    const token = await window.tableTopicsCloud?.getAccessToken?.();
-    return owner === window.tableTopicsCloud?.getUserId?.() ? token : null;
-  } });
+  return systemAiGateway.createOwnerClient(owner, args => TokenUI.createClient(args));
 }
 const tokenController = TokenUI.createTokenController({
   document, tokenApi: tokenClient, getOwner: () => window.tableTopicsCloud?.getUserId?.(),
@@ -378,10 +370,19 @@ const tokenController = TokenUI.createTokenController({
   onSignIn: () => { $('#tokenDialog').close(); $('#accountButton').click(); },
   onExchanged: refreshSystemBalance
 });
+const systemAiGateway = SystemAIGateway.createSystemAiGateway({
+  SystemAI, fetch: (...args) => fetch(...args),
+  getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
+  getAccessToken: () => window.tableTopicsCloud?.getAccessToken?.(), repository: practiceRepository,
+  getSystemProject: () => managedProject('system'),
+  systemAiUi: { setBalance: (...args) => systemAiUiController.setBalance(...args),
+    markExhausted: (...args) => systemAiUiController.markExhausted(...args) },
+  tokenController, normalizeUsage: normalizeApiUsage, makeId, t
+});
 systemAiUiController = SystemAIUI.createSystemAiUiController({
   getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
   isSignedIn: () => Boolean(window.tableTopicsCloud?.isSignedIn?.()),
-  fetchBalance: owner => systemAiClient(owner).balance(),
+  fetchBalance: owner => systemAiGateway.balance(owner),
   renderNotice: ({ signedIn, exhausted }) => {
     $('#systemAiNoticeText').textContent = t(!signedIn ? 'systemAi.signInHint'
       : exhausted ? 'systemAi.creditExhausted' : 'systemAi.ready');
@@ -453,23 +454,22 @@ function renderSystemBalance(balance) {
     : t('systemAi.balanceUnknown');
 }
 
-function recordSystemUsage(project, data, kind, startedAt, expectedOwner) {
-  const tokens = normalizeApiUsage(data.usage);
-  practiceRepository.appendUsage({ id: makeId('usage'), createdAt: new Date().toISOString(), projectId: project.id,
-    projectName: t('systemAi.name'), provider: 'system', model: t('systemAi.serverModel'), kind, status: 'success', error: '',
-    ...tokens, audioSeconds: Number(data.usage.audioSeconds) || 0, inputRate: 0, outputRate: 0,
-    estimatedCost: data.cost, priced: true, durationMs: Date.now() - startedAt });
-  systemAiUiController.recordUsage(data.balance, expectedOwner ?? window.tableTopicsCloud?.getUserId?.());
-  renderApiUsageDashboard();
-}
-
 function initTranslate() {
   translateController = TranslateUI.createTranslateController({
     document,
-    translate: (request, owner) => callSystemApi('translate', request, owner),
+    translate: async request => {
+      try {
+        const data = await systemAiGateway.translate(request);
+        systemAiUiController.render(); renderApiUsageDashboard();
+        return data;
+      } catch (error) {
+        systemAiUiController.render();
+        if (error.code === 'unauthorized') $('#systemAiSigninButton').classList.remove('hidden');
+        throw error;
+      }
+    },
     addReviewCard: card => practiceRepository.addReviewCard(card),
     restoreReviewCard: id => practiceRepository.restoreReviewCard(id),
-    appendUsage: entry => recordSystemUsage(managedProject('system'), entry, 'translation', entry.startedAt, entry.owner),
     t, getLocale: () => state.language,
     getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
     onSignIn: () => $('#accountButton').click(), onCreditExhausted: () => tokenController.open(),
@@ -478,27 +478,11 @@ function initTranslate() {
   translateController.initialize();
 }
 
-function callSystemApi(operation, input, owner = window.tableTopicsCloud?.getUserId?.() || null) {
-  const client = systemAiClient(owner);
-  if (!['respond', 'translate', 'transcribe', 'balance'].includes(operation)) {
-    throw new TypeError('Unsupported system AI operation');
-  }
-  return client[operation](input);
-}
-
 async function callSystemText(instruction, project, kind) {
-  const owner = window.tableTopicsCloud?.getUserId?.() || null;
-  const startedAt = Date.now();
   try {
-    const data = await callSystemApi('respond', { instructions:
-      `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`,
-    input: instruction, kind }, owner);
-    recordSystemUsage(project, data, kind, startedAt, owner);
-    if (kind === 'analysis') {
-      tokenController.setCheckIn(data.checkIn);
-      void tokenController.refresh();
-    }
-    return data.text;
+    const text = await systemAiGateway.respond(kind, instruction, project);
+    systemAiUiController.render(); renderApiUsageDashboard();
+    return text;
   } catch (error) {
     handleSystemApiError(error);
     throw error;
@@ -507,7 +491,6 @@ async function callSystemText(instruction, project, kind) {
 
 function handleSystemApiError(error) {
   if (error.fallbackToBuiltin) {
-    systemAiUiController.markExhausted(window.tableTopicsCloud?.getUserId?.() || null);
     refreshSystemAiUi();
   }
   error.message = t(error.messageKey || 'systemAi.networkError');
@@ -524,14 +507,9 @@ async function transcribeWithSystem(blob, project) {
   }
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
-  const owner = window.tableTopicsCloud?.getUserId?.() || null;
-  const startedAt = Date.now();
   try {
-    const data = await callSystemApi('transcribe', {
-      file: blob, prompt: t('systemAi.transcriptionPrompt')
-    }, owner);
-    recordSystemUsage(project, data, 'transcription', startedAt, owner);
-    let text = data.text;
+    let text = await systemAiGateway.transcribe(blob, project);
+    systemAiUiController.render(); renderApiUsageDashboard();
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
     setTranscriptionApiStatus(t('systemAi.transcriptionDone'), 'success');

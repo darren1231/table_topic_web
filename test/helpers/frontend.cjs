@@ -103,6 +103,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
     scheduleSync() {},
   };
   b.context.SystemAI = require('../../public/system-ai.js');
+  b.context.SystemAIGateway = require('../../public/system-ai-gateway.js');
   b.context.AiSettings = require('../../public/ai-settings.js');
   b.context.SystemAIUI = require('../../public/system-ai-ui.js');
   b.context.CoachSystem = require('../../public/coach-system.js');
