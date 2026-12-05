@@ -23,6 +23,7 @@
   let remoteChecked = false;
   let reloadPending = false;
   let dataRevision = 0, importing = false, restoredOwner = null;
+  let pendingRemoteRestore = null;
   let pendingOwner = null, importPending = false;
   let repository;
   let repositoryAttached;
@@ -40,6 +41,7 @@
   function beginImport() {
     const previous = { raw: localStorage.getItem(IMPORT_PENDING_KEY), pending: importPending, owner: pendingOwner };
     dataRevision++; importing = true;
+    pendingRemoteRestore = null;
     clearTimeout(timer); syncAgain = null;
     if (restoredOwner === session?.user?.id) remoteChecked = true;
     return {
@@ -62,6 +64,7 @@
       remoteChecked = false;
       reloadPending = false;
       lastRemoteUpdatedAt = '';
+      pendingRemoteRestore = null;
       clearTimeout(timer);
       syncAgain = null;
     }
@@ -159,6 +162,7 @@
     if (error) setStatus(t('cloud.syncFailed', { error: error.message }), 'error');
     else {
       lastRemoteUpdatedAt = data?.updated_at || '';
+      pendingRemoteRestore = null;
       setStatus(t('cloud.synced', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), 'success');
       if (imported && JSON.stringify(payload) === JSON.stringify(readLocalPayload())) {
         localStorage.removeItem(IMPORT_PENDING_KEY);
@@ -193,6 +197,29 @@
     return succeeded;
   }
 
+  async function applyRemotePayload(payload, updatedAt, owner, revision, reload) {
+    await repositoryReady;
+    if (revision !== dataRevision || owner !== session?.user?.id || importing) return null;
+    try { repository.restoreRemote(payload); }
+    catch (error) {
+      lastRemoteUpdatedAt = updatedAt;
+      pendingRemoteRestore = { owner, revision, updatedAt, payload: JSON.parse(JSON.stringify(payload)) };
+      setStatus(t('cloud.syncFailed', { error: error.message }), 'error');
+      return null;
+    }
+    pendingRemoteRestore = null;
+    lastRemoteUpdatedAt = updatedAt;
+    remoteChecked = true;
+    restoredOwner = owner;
+    if (reload) {
+      reloadPending = true;
+      sessionStorage.setItem(APPLIED_REMOTE_KEY, remoteSignature(updatedAt, JSON.stringify(payload)));
+      sessionStorage.setItem('tableTopicsCloudNotice', t('cloud.loadedLatest'));
+      location.reload();
+    }
+    return true;
+  }
+
   async function pullRemote({ reload = true, apply = true } = {}) {
     if (!cloudEnabled()) return false;
     if (importing || importPending && apply) return null;
@@ -211,12 +238,13 @@
       return false;
     }
     const updatedAt = data.updated_at || '';
-    const timestampKnown = Boolean(updatedAt && lastRemoteUpdatedAt);
-    const remoteTime = Date.parse(updatedAt), lastRemoteTime = Date.parse(lastRemoteUpdatedAt);
-    const unchanged = timestampKnown && Number.isFinite(remoteTime) && Number.isFinite(lastRemoteTime)
-      ? remoteTime <= lastRemoteTime : timestampKnown && updatedAt <= lastRemoteUpdatedAt;
+    const unchanged = Boolean(updatedAt && updatedAt === lastRemoteUpdatedAt);
     if (unchanged) {
       if (apply && invalidRemote) return null;
+      if (apply && pendingRemoteRestore?.owner === owner
+        && pendingRemoteRestore.revision === revision && pendingRemoteRestore.updatedAt === updatedAt) {
+        return applyRemotePayload(pendingRemoteRestore.payload, updatedAt, owner, revision, reload);
+      }
       remoteChecked = true;
       restoredOwner = owner;
       return true;
@@ -273,19 +301,7 @@
         await push(readLocalPayload());
         return true;
       }
-      await repositoryReady;
-      if (revision !== dataRevision || owner !== session?.user?.id || importing) return null;
-      try { repository.restoreRemote(remoteData.payload); }
-      catch (error) { setStatus(t('cloud.syncFailed', { error: error.message }), 'error'); return null; }
-      lastRemoteUpdatedAt = appliedTimestamp;
-      remoteChecked = true;
-      restoredOwner = owner;
-      if (reload) {
-        reloadPending = true;
-        sessionStorage.setItem(APPLIED_REMOTE_KEY, signature);
-        sessionStorage.setItem('tableTopicsCloudNotice', t('cloud.loadedLatest'));
-        location.reload();
-      }
+      return applyRemotePayload(remoteData.payload, appliedTimestamp, owner, revision, reload);
     }
     return true;
   }

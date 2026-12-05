@@ -5,11 +5,12 @@ const payload = name => ({ history: [{ id: name }], projects: [{ id: 'project' }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const uploaded = env => env.state.uploads.map(upload => upload.row.payload);
 
-test('failed remote restore write preserves repository memory and local storage without uploading', async () => {
+test('failed remote restore write preserves data and retries cached payload without redownloading', async () => {
   const old = payload('old');
   const env = await loadCloud({ local: { [MODE_KEY]: 'cloud', [DATA_KEY]: JSON.stringify(old) },
     remote: { payload: old, updated_at: '2026-11-10T00:00:00Z' } });
   env.state.remote = { payload: payload('new'), updated_at: '2099-01-01T00:00:00Z' };
+  const writeLocal = env.localStorage.setItem;
   env.localStorage.setItem = () => { throw new Error('quota'); };
   env.visibility(); await tick();
   assert.deepEqual(env.repository.getSnapshot(), old);
@@ -19,7 +20,13 @@ test('failed remote restore write preserves repository memory and local storage 
   const payloadReads = () => env.state.reads.filter(read => read.columns.includes('payload')).length;
   const before = payloadReads();
   env.poll(); await tick();
-  assert.equal(payloadReads(), before + 1);
+  assert.equal(payloadReads(), before);
+  assert.equal(env.state.reads.at(-1).columns, 'updated_at');
+  env.localStorage.setItem = writeLocal;
+  env.poll(); await tick();
+  assert.equal(payloadReads(), before);
+  assert.deepEqual(env.repository.getSnapshot(), payload('new'));
+  assert.equal(env.state.reloads, 1);
 });
 
 test('startup as B ignores A pending marker without deleting the local payload', async () => {
@@ -370,7 +377,7 @@ test('a delayed metadata response from the previous owner is ignored', async () 
   assert.equal(env.state.reads.filter(read => read.columns.includes('payload')).length, 1);
 });
 
-test('cloud skips polling while hidden and ignores older remote timestamps', async () => {
+test('cloud skips hidden polling and downloads when another device timestamp differs, even if older', async () => {
   const local = payload('local');
   const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) }, remote: { payload: local, updated_at: '2026-11-10T02:00:00Z' } });
   await env.click('enableCloudButton');
@@ -382,10 +389,10 @@ test('cloud skips polling while hidden and ignores older remote timestamps', asy
   env.document.visibilityState = 'visible';
   env.visibility();
   await tick();
-  assert.equal(env.state.reads.length, reads + 1);
-  assert.equal(env.state.reads.at(-1).columns, 'updated_at');
-  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), local);
-  assert.equal(env.state.reloads, 0);
+  assert.equal(env.state.reads.length, reads + 2);
+  assert.deepEqual(env.state.reads.slice(-2).map(read => read.columns), ['updated_at', 'payload, updated_at']);
+  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), payload('older'));
+  assert.equal(env.state.reloads, 1);
 });
 
 test('cloud switching to local cancels scheduled uploads and retains data and session', async () => {
