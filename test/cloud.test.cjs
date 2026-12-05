@@ -5,17 +5,28 @@ const payload = name => ({ history: [{ id: name }], projects: [{ id: 'project' }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const uploaded = env => env.state.uploads.map(upload => upload.row.payload);
 
-test('failed remote restore write preserves repository memory and local storage without uploading', async () => {
+test('failed remote restore write preserves data and retries cached payload without redownloading', async () => {
   const old = payload('old');
   const env = await loadCloud({ local: { [MODE_KEY]: 'cloud', [DATA_KEY]: JSON.stringify(old) },
     remote: { payload: old, updated_at: '2026-11-10T00:00:00Z' } });
   env.state.remote = { payload: payload('new'), updated_at: '2099-01-01T00:00:00Z' };
+  const writeLocal = env.localStorage.setItem;
   env.localStorage.setItem = () => { throw new Error('quota'); };
   env.visibility(); await tick();
   assert.deepEqual(env.repository.getSnapshot(), old);
   assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), old);
   assert.deepEqual(uploaded(env), []);
   assert.equal(env.node('syncStatus').textContent, 'cloud.syncFailed');
+  const payloadReads = () => env.state.reads.filter(read => read.columns.includes('payload')).length;
+  const before = payloadReads();
+  env.poll(); await tick();
+  assert.equal(payloadReads(), before);
+  assert.equal(env.state.reads.at(-1).columns, 'updated_at');
+  env.localStorage.setItem = writeLocal;
+  env.poll(); await tick();
+  assert.equal(payloadReads(), before);
+  assert.deepEqual(env.repository.getSnapshot(), payload('new'));
+  assert.equal(env.state.reloads, 1);
 });
 
 test('startup as B ignores A pending marker without deleting the local payload', async () => {
@@ -51,6 +62,7 @@ test('switching from pending A to B retires the old marker and allows B to synch
   assert.equal(await env.api.replaceData(imported), false);
   const nextSession = { user: { id: 'account-B', user_metadata: {} } };
   env.state.upsert = async () => ({ error: null }); env.state.uploads.length = 0;
+  env.state.remote = null;
   env.state.session = nextSession;
   env.state.authChanged('SIGNED_IN', nextSession);
   await env.advance(0);
@@ -161,7 +173,14 @@ test('recovered empty startup data cannot upload before cloud restore or while r
   const fallback = recovery.read(DATA_KEY, { validate: data.validatePractice, fallback: () => ({ history: [] }) });
   const remote = payload('kept-in-cloud');
   let finish;
-  env.state.readRemote = () => new Promise(resolve => { finish = resolve; });
+  let delayedMetadata = true;
+  env.state.readRemote = () => {
+    if (delayedMetadata) {
+      delayedMetadata = false;
+      return new Promise(resolve => { finish = resolve; });
+    }
+    return Promise.resolve({ data: { payload: remote, updated_at: '2026-11-10T01:00:00Z' }, error: null });
+  };
   const enabling = env.click('enableCloudButton');
   env.api.scheduleSync(fallback);
   await env.advance(900);
@@ -185,6 +204,20 @@ test('invalid remote practice never overwrites local data, reloads or uploads de
   }
 });
 
+test('unchanged invalid remote data is not downloaded again or allowed to unlock pushes', async () => {
+  const local = payload('local'), invalid = { history: 'invalid' };
+  const env = await loadCloud({ local: { [MODE_KEY]: 'cloud', [DATA_KEY]: JSON.stringify(local) },
+    remote: { payload: invalid, updated_at: '2026-11-10T02:00:00Z' } });
+  const payloadReads = () => env.state.reads.filter(read => read.columns.includes('payload')).length;
+  await env.api.ready;
+  const initialPayloadReads = payloadReads();
+  env.poll(); await tick();
+  assert.equal(payloadReads(), initialPayloadReads);
+  env.api.scheduleSync(local); await env.advance(900);
+  assert.equal(env.state.uploads.length, 0);
+  assert.equal(env.localStorage.getItem(DATA_KEY), JSON.stringify(local));
+});
+
 for (const [name, raw, expected] of [
   ['valid JSON', JSON.stringify(payload('local')), payload('local')],
   ['invalid JSON', '{broken', { history: [] }],
@@ -197,7 +230,9 @@ for (const [name, raw, expected] of [
     assert.equal(env.state.uploads[0].row.user_id, userSession.user.id);
     assert.deepEqual(env.state.uploads[0].options, { onConflict: 'user_id' });
     assert.ok(Number.isFinite(Date.parse(env.state.uploads[0].row.updated_at)));
-    assert.deepEqual(env.state.reads[0], { columns: 'payload, updated_at', column: 'user_id', value: userSession.user.id });
+    assert.deepEqual(env.state.reads[0], { columns: 'updated_at', column: 'user_id', value: userSession.user.id });
+    assert.deepEqual(env.state.reads.map(read => read.columns), ['updated_at']);
+    assert.deepEqual(env.state.upsertSelects, ['updated_at']);
   });
 }
 
@@ -289,7 +324,60 @@ test('cloud polling overwrites pending local changes and reloads for newer remot
   assert.equal(env.state.uploads.length, 0);
 });
 
-test('cloud skips polling while hidden and ignores older remote timestamps', async () => {
+test('polling an unchanged timestamp does not download the practice payload', async () => {
+  const local = payload('same');
+  const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) },
+    remote: { payload: local, updated_at: '2026-11-10T01:00:00Z' } });
+  await env.click('enableCloudButton');
+  const payloadReads = () => env.state.reads.filter(read => read.columns.includes('payload')).length;
+  const beforePayloadReads = payloadReads(), beforeReads = env.state.reads.length;
+  env.poll(); await tick();
+  assert.equal(env.state.reads.length, beforeReads + 1);
+  assert.equal(env.state.reads.at(-1).columns, 'updated_at');
+  assert.equal(payloadReads(), beforePayloadReads);
+});
+
+test('polling a newer timestamp downloads and applies the changed payload', async () => {
+  const local = payload('old'), remote = payload('new');
+  const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) },
+    remote: { payload: local, updated_at: '2026-11-10T01:00:00Z' } });
+  await env.click('enableCloudButton');
+  env.state.remote = { payload: remote, updated_at: '2026-11-10T02:00:00Z' };
+  const before = env.state.reads.length;
+  env.poll(); await tick();
+  assert.deepEqual(env.state.reads.slice(before).map(read => read.columns), ['updated_at', 'payload, updated_at']);
+  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), remote);
+  assert.equal(env.state.reloads, 1);
+});
+
+test('a successful push records the returned timestamp and the next poll avoids a payload download', async () => {
+  const local = payload('local');
+  const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) } });
+  await env.click('enableCloudButton');
+  assert.deepEqual(env.state.upsertSelects, ['updated_at']);
+  env.state.reads.length = 0;
+  env.poll(); await tick();
+  assert.deepEqual(env.state.reads.map(read => read.columns), ['updated_at']);
+});
+
+test('a delayed metadata response from the previous owner is ignored', async () => {
+  const local = payload('local');
+  const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) },
+    remote: { payload: local, updated_at: '2026-11-10T01:00:00Z' } });
+  await env.click('enableCloudButton');
+  let finish;
+  env.state.readRemote = () => new Promise(resolve => { finish = resolve; });
+  env.poll();
+  const other = { user: { id: 'other-account', user_metadata: {} } };
+  env.state.session = other;
+  env.state.authChanged('SIGNED_IN', other);
+  finish({ data: { payload: payload('must-not-apply'), updated_at: '2099-01-01T00:00:00Z' }, error: null });
+  await tick();
+  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), local);
+  assert.equal(env.state.reads.filter(read => read.columns.includes('payload')).length, 1);
+});
+
+test('cloud skips hidden polling and downloads when another device timestamp differs, even if older', async () => {
   const local = payload('local');
   const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(local) }, remote: { payload: local, updated_at: '2026-11-10T02:00:00Z' } });
   await env.click('enableCloudButton');
@@ -301,9 +389,10 @@ test('cloud skips polling while hidden and ignores older remote timestamps', asy
   env.document.visibilityState = 'visible';
   env.visibility();
   await tick();
-  assert.equal(env.state.reads.length, reads + 1);
-  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), local);
-  assert.equal(env.state.reloads, 0);
+  assert.equal(env.state.reads.length, reads + 2);
+  assert.deepEqual(env.state.reads.slice(-2).map(read => read.columns), ['updated_at', 'payload, updated_at']);
+  assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), payload('older'));
+  assert.equal(env.state.reloads, 1);
 });
 
 test('cloud switching to local cancels scheduled uploads and retains data and session', async () => {

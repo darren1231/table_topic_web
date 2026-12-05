@@ -36,7 +36,11 @@ async function loadCloud({ local = {}, remote = null, session = userSession, con
   const timers = new Map();
   const intervals = [];
   const listeners = new Map();
-  const state = { remote, session, reads: [], uploads: [], reloads: 0, signOuts: 0, readError: null, upsert: async () => ({ error: null }) };
+  const state = { remote, session, reads: [], uploads: [], upsertSelects: [], reloads: 0, signOuts: 0, readError: null,
+    upsert: async row => {
+      state.remote = { payload: copy(row.payload), updated_at: row.updated_at };
+      return { data: { updated_at: row.updated_at }, error: null };
+    } };
   const client = {
     auth: {
       getSession: async () => ({ data: { session: state.session }, error: null }),
@@ -50,12 +54,23 @@ async function loadCloud({ local = {}, remote = null, session = userSession, con
         select(columns) {
           return { eq(column, value) {
             state.reads.push({ columns, column, value });
-            return { maybeSingle: async () => state.readRemote ? state.readRemote() : ({ data: copy(state.remote), error: state.readError }) };
+            return { maybeSingle: async () => {
+              const result = state.readRemote ? await state.readRemote()
+                : { data: copy(state.remote), error: state.readError };
+              if (result.error || !result.data) return result;
+              const data = {};
+              if (columns.includes('updated_at')) data.updated_at = result.data.updated_at;
+              if (columns.includes('payload')) data.payload = result.data.payload;
+              return { ...result, data };
+            } };
           } };
         },
         upsert(row, options) {
           state.uploads.push({ row: copy(row), options: copy(options) });
-          return state.upsert(row);
+          return { select(columns) {
+            state.upsertSelects.push(columns);
+            return { maybeSingle: async () => state.upsert(row, columns) };
+          } };
         },
       };
     },
@@ -99,9 +114,10 @@ async function loadCloud({ local = {}, remote = null, session = userSession, con
       now = end;
     },
     poll() {
-      if (intervals.length !== 1 || intervals[0].delay !== 15000) throw new Error('Expected one 15-second poll');
+      if (intervals.length !== 1 || intervals[0].delay !== 60000) throw new Error('Expected one 60-second poll');
       intervals[0].callback();
     },
+    intervalDelay: () => intervals[0]?.delay,
     visibility: () => listeners.get('visibilitychange')(),
   };
 }
