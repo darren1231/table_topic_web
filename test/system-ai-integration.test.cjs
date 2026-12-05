@@ -64,7 +64,7 @@ test('local-mode sessions refresh their access tokens without requiring cloud sy
 test('disabled BYOK retains old projects but exposes only the managed provider and hides key controls', () => {
   const b = app();
   assert.equal(b.run('getActiveProject().provider'), 'system');
-  assert.equal(b.run('aiSettings.projects.find(p=>p.id==="legacy").apiKey'), 'legacy-placeholder');
+  assert.equal(b.run('aiSettingsOwner.getProject("legacy").apiKey'), 'legacy-placeholder');
   assert.ok(b.get('#projectSelect').children.every(option => option.value !== 'legacy'));
   for (const id of ['providerSelect', 'modelSelect', 'endpointInput', 'apiKeyInput', 'transcriptionModelInput', 'transcriptionEndpointInput']) {
     assert.equal(b.get(`#${id}`).closest('label').classList.contains('hidden'), true, id);
@@ -88,9 +88,9 @@ test('refreshing the same signed-in identity preserves unsaved prompt edits', ()
 
 test('reading the active provider and managed projects does not mutate AI settings', () => {
   const b = app();
-  const before = b.run('JSON.stringify(aiSettings)');
+  const before = b.run('JSON.stringify(aiSettingsOwner.getSnapshot())');
   b.run('getActiveProject(); managedProject("system"); managedProject("builtin")');
-  assert.equal(b.run('JSON.stringify(aiSettings)'), before);
+  assert.equal(b.run('JSON.stringify(aiSettingsOwner.getSnapshot())'), before);
   assert.equal(b.storage.get('tableTopicsAIProjects.v1'), before);
 });
 
@@ -146,7 +146,7 @@ test('an account change during token refresh prevents uploading the previous acc
 test('recording uses system transcription, preserves text, and rejects oversized audio locally', async () => {
   const calls = [];
   const b = app({ fetch: async (url, init) => { calls.push({ url, init }); return success(); } });
-  b.run('getActiveProject().smartCorrection=false');
+  b.run('aiSettingsOwner.updateProject("managed_system", { smartCorrection: false })');
   b.context.audio = new Blob(['audio'], { type: 'audio/webm' });
   const transcript = await b.run('recordingController.transcribeBlob(audio,getActiveProject())');
   assert.equal(calls.length, 1);
@@ -179,4 +179,33 @@ test('new system UI uses text nodes and new message keys exist in every locale',
   assert.ok(html.indexOf('src="coach-system.js"') < html.indexOf('src="app.js"'));
   assert.ok(html.indexOf('src="system-ai-ui.js"') < html.indexOf('src="app.js"'));
   assert.ok(html.indexOf('src="system-ai.js"') < html.indexOf('src="app.js"'));
+});
+
+test('system analysis, transcription, and translation work without loading byok.js', async () => {
+  const calls = [];
+  const b = app({ loadByok: false, fetch: async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/ai/transcribe') return success('Transcript');
+    const request = JSON.parse(init.body);
+    if (request.kind === 'translation') return Response.json({
+      translation: { version: 1, targetLanguage: request.targetLanguage, variants: [
+        { style: 'formal', text: 'One', note: 'Formal' },
+        { style: 'conversational', text: 'Two', note: 'Casual' },
+        { style: 'concise', text: 'Three', note: 'Short' },
+      ] }, usage: { inputTokens: 1 }, cost: 0.01, balance: { exhausted: false },
+    });
+    return success(request.kind === 'analysis' ? '{"overall":70}' : 'Text');
+  } });
+  assert.equal(b.context.Byok, undefined);
+  await b.run('coachController.analyze("An answer long enough for analysis.")');
+  b.run('aiSettingsOwner.updateProject("managed_system", { smartCorrection: false })');
+  b.context.audio = new Blob(['audio'], { type: 'audio/webm' });
+  assert.equal(await b.run('systemAiGateway.transcribe(audio, getActiveProject())'), 'Transcript');
+  const translation = await b.run('systemAiGateway.translate({text:"Hello",targetLanguage:"ja-JP",explanationLocale:"en-US"})');
+  assert.equal(translation.translation.targetLanguage, 'ja-JP');
+  assert.deepEqual(calls.map(call => call.url), [
+    '/api/ai/respond', '/api/ai/transcribe', '/api/ai/respond',
+  ]);
+  assert.deepEqual(b.run('saved.apiUsage.map(item=>item.kind).sort()'),
+    ['analysis', 'transcription', 'translation']);
 });

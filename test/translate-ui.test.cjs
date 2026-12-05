@@ -19,14 +19,14 @@ function setup(overrides = {}) {
   const authEvents = new Element();
   const storage = new Map();
   let owner = 'user-a';
-  const calls = [], saved = [], usage = [];
+  const calls = [], saved = [];
   const restored = [];
   const document = { getElementById: id => elements[id] };
   const controller = createTranslateController({ document,
     translate: async value => { calls.push(value); return { translation: result, usage: {}, cost: 0.1, balance: {} }; },
     addReviewCard: async card => { saved.push(card); return { status: 'added', card }; },
     restoreReviewCard: async id => { restored.push(id); return { status: 'restored', id }; },
-    appendUsage: value => usage.push(value), t: (key, variables = {}) => key === 'translation.counter'
+    t: (key, variables = {}) => key === 'translation.counter'
       ? `${variables.count} / ${variables.limit}` : Object.entries(variables)
         .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), key), getLocale: () => 'zh-TW',
     getOwner: () => owner, storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
@@ -34,7 +34,7 @@ function setup(overrides = {}) {
     onSignIn: () => { calls.push('sign-in'); }, onCreditExhausted: () => { calls.push('credits'); }, ...overrides,
   });
   const setOwner = value => { owner = value; authEvents.emit('tabletopics:auth'); };
-  return { controller, elements, calls, saved, usage, storage, restored, setOwner };
+  return { controller, elements, calls, saved, storage, restored, setOwner };
 }
 
 const result = { version: 1, targetLanguage: 'en-US', variants: [
@@ -54,7 +54,7 @@ test('input is limited to 300 Unicode code points while the counter remains accu
   f.controller.dispose();
 });
 
-test('controller prevents duplicate requests, validates results, and records successful usage once', async () => {
+test('controller prevents duplicate requests and validates successful results', async () => {
   let release;
   const f = setup({ translate: async value => new Promise(resolve => {
     f.calls.push(value); release = () => resolve({ translation: result, usage: { inputTokens: 4 }, cost: 0.2 });
@@ -68,7 +68,6 @@ test('controller prevents duplicate requests, validates results, and records suc
   release();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.controller.getState().phase, 'ready');
-  assert.equal(f.usage.length, 1);
   assert.match(f.elements.translateResults.innerHTML, /Formal/);
   f.controller.dispose();
 });
@@ -84,7 +83,6 @@ test('editing source or target invalidates pending results and account changes d
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.controller.getState().phase, 'idle');
   assert.equal(f.elements.translateResults.innerHTML, '');
-  assert.equal(f.usage.length, 1);
   f.elements.translateButton.emit('click');
   release({ translation: result, usage: {}, cost: 0 });
   await new Promise(resolve => setImmediate(resolve));

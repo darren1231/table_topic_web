@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const api = () => require('../public/system-ai.js');
+const TokenUI = require('../public/token-ui.js');
 
 test('import preparation adds managed defaults without mutating settings or replacing custom managed prompts', () => {
   const settings = { activeId: 'legacy', projects: [{ id: 'managed_builtin', provider: 'builtin', prompt: 'Custom' }] };
@@ -99,6 +100,17 @@ test('owner-bound client refuses stale requests and responses without UI side ef
   const stale = api().createOwnerClient({ owner: 'member-one', getOwner: () => 'member-two',
     getAccessToken: async () => 'other-token', fetch: () => { throw new Error('must not fetch'); } });
   await assert.rejects(stale.respond({}), { code: 'unauthorized' });
+});
+
+test('owner-bound client factory also protects token API calls during account changes', async () => {
+  let owner = 'member-one', calls = 0;
+  const client = api().createOwnerClient({ owner, getOwner: () => owner,
+    getAccessToken: async () => { owner = 'member-two'; return 'stale-token'; },
+    fetch: async () => { calls++; return Response.json({ balance: 100, streak: 0, reward: 10,
+      makeupCost: 10, checkedIn: false, canMakeup: true }); },
+    clientFactory: options => TokenUI.createClient(options) });
+  await assert.rejects(client.status(), { code: 'unauthorized' });
+  assert.equal(calls, 0);
 });
 
 test('system client uploads multipart with transcription kind and blocks oversize before token or fetch', async () => {

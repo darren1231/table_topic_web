@@ -1,5 +1,12 @@
 # Practice repository：簡化後的讀寫界線
 
+## AI 設定與呼叫路徑
+
+- `AiSettings` 唯一持有 AI 設定；以 `getSnapshot`、`getActiveProject`、`getProjectFor` 唯讀，專案異動走具名動作。
+- 備份匯入先由多鍵提交寫入儲存，再以 `replaceAll(..., { persist: false })` 發布記憶體快照。
+- 系統 AI 請求由 `SystemAIGateway` 持有 owner、用量寫入、餘額與打卡協調；呼叫端負責呈現。
+- BYOK 只提供啟用時的 provider adapter；不選 provider、不處理系統 AI fallback，透過 gateway 共用用量記錄。
+
 ## 公開入口
 
 - 唯一已發布 root 留在 factory closure；發布前 deep-freeze 整棵資料，外部拿不到未凍結的原始 root。
@@ -35,7 +42,7 @@
 
 - initSettings 清除 apiUsage 時仍使用 legacy.withDraft；此為目前唯一的 app.js 相容寫入者。
 
-其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。`PracticeController.analyze`、清除 history 按鈕、`recordSystemUsage` 使用領域動作。
+其餘原有讀取者已使用唯讀快照，不再列為可變相容入口。`PracticeController.analyze`、清除 history 按鈕、`SystemAIGateway.recordUsage` 使用領域動作。
 
 - 領域動作只複製變動的集合；未變動的深凍結分支安全共用。legacy.withDraft 仍以完整 draft 提供過渡期隔離。
 

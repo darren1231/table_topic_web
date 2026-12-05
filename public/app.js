@@ -31,10 +31,14 @@ const VERSION_HISTORY = [
 const DEFAULT_PROMPT = '你是一位專業、溫暖且具體的即興表達教練。題目要有深度但容易理解；分析時請根據結構、內容具體度、流暢度評分，指出優點並提供可立即實行的改善建議。使用者使用什麼語言，就用相同語言回答。';
 const DEFAULT_PROMPT_EN = 'You are a professional, warm, and specific impromptu-speaking coach. Create thoughtful but accessible questions. Score structure, specificity, and fluency; identify strengths and give immediately actionable improvements. Always respond in the practice language.';
 const dataRecovery = StorageRecovery.create({ storage: localStorage });
-let aiSettings = dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.validateAiSettings,
+const aiSettingsOwner = AiSettings.createAiSettingsOwner({
+  initial: dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.validateAiSettings,
   fallback: () => ({ activeId: 'builtin', projects: [
     { id: 'builtin', name: '內建教練', provider: 'builtin', model: '', endpoint: '', apiKey: '', prompt: DEFAULT_PROMPT }
-  ] }) });
+  ] }) }),
+  write: raw => dataRecovery.write(AI_CONFIG_KEY, raw),
+  validate: PracticeData.validateAiSettings
+});
 const recoveryNotice = StorageRecovery.createNotice({ document, recovery: dataRecovery, t,
   download: text => downloadBackupBlob(new Blob([text], { type: 'application/json' }), 'table-topics-recovery.json') });
 const speechController = SpeechController.createSpeechController({
@@ -127,7 +131,7 @@ function ensureDataSchema(){
 
 function buildBackup(includeApiKeys = false) {
   const saved = practiceRepository.getReadOnlySnapshot();
-  return PracticeData.buildBackup(saved, aiSettings, state.language, includeApiKeys);
+  return PracticeData.buildBackup(saved, aiSettingsOwner.getSnapshot(), state.language, includeApiKeys);
 }
 function backupFilename(){return PracticeData.backupFilename();}
 function backupBlob(includeApiKeys=false){return new Blob([JSON.stringify(buildBackup(includeApiKeys),null,2)],{type:'application/json'});}
@@ -136,7 +140,7 @@ function updateBackupSummary() {
   const saved = practiceRepository.getReadOnlySnapshot();
   const history = saved.history?.length || 0,
     cards = saved.reviewCards?.length || 0,
-    projects = aiSettings.projects?.length || 0;
+    projects = aiSettingsOwner.getSnapshot().projects?.length || 0;
   $('#backupSummary').textContent = ui(`目前可備份：${history} 筆練習、${cards} 張複習卡、${projects} 個 AI 專案。`, `Ready to back up: ${history} practices, ${cards} review cards, and ${projects} AI projects.`);
 }
 async function exportBackupLocal(){
@@ -166,7 +170,7 @@ const backupImporter = BackupImport.create({ document, storage: localStorage, re
   supportsLanguage: language => Boolean(CONFIG.languages[language]), confirm: message => confirm(message),
   preparePractice: PracticeData.ensureDataSchema, getLanguage: () => state.language,
   prepareAiSettings: settings => SystemAI.prepareSettings(settings, t),
-  onCommit: data => { aiSettings = data.aiSettings; state.language = data.language; },
+  onCommit: data => { aiSettingsOwner.replaceAll(data.aiSettings, { persist: false }); state.language = data.language; },
   refresh: () => {
     changePracticeLanguage(state.language, { persistLanguage: false });
     reviewController.refreshBadge(); renderProjectSettings(); goToView(state.currentView);
@@ -254,32 +258,33 @@ const recordingController = RecordingController.createRecordingController({
   requestAnimationFrame: callback => globalThis.requestAnimationFrame(callback), formatTimer
 });
 
-const byokController = Byok.create({
+const byokController = ENABLE_BYOK && typeof Byok !== 'undefined' ? Byok.create({
   enabled: ENABLE_BYOK, document, fetch: (...args) => fetch(...args), repository: practiceRepository,
-  getProjects: () => aiSettings.projects,
-  getProject: id => aiSettings.projects.find(project => project.id === id),
-  getActiveProjectId: () => aiSettings.activeId,
+  settings: aiSettingsOwner,
   getActiveProject,
-  getManagedProject: managedProject,
-  updateProject: (id, changes) => Object.assign(aiSettings.projects.find(project => project.id === id), changes),
-  createProject: project => aiSettings.projects.push(project),
-  deleteProject: id => {
-    aiSettings.projects = aiSettings.projects.filter(project => project.id !== id);
-    if (aiSettings.activeId === id) aiSettings.activeId = aiSettings.projects[0].id;
-  },
-  setActiveProject: id => { aiSettings.activeId = id; },
-  persistSettings: persistAISettings, getLocale: () => state.language, t, ui,
+  getLocale: () => state.language, t, ui,
   escapeHtml, safeUrl, finiteNumber, makeId,
-  callSystemText,
+  usageRecorder: (project, data, options) => systemAiGateway.recordUsage(project, data, options),
   renderSystemUsageDashboard, renderManagedProjectSettings, saveManagedProject,
-  selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
-  normalizeApiUsage, defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
+  defaultPrompts: { zh: DEFAULT_PROMPT, en: DEFAULT_PROMPT_EN },
   polishTranscript: polishTranscriptWithAgent, toast
-});
+}) : null;
 coachController = CoachSystem.createCoachSystem({
   getProject: getActiveProject, builtinCoach: localProvider,
-  callAgent: (instruction, project, kind) => byokController.callAgent(
-    instruction, project, kind, systemAiUiController.isExhausted()),
+  callAgent: async (instruction, project, kind) => {
+    try {
+      const result = await systemAiGateway.respond(kind, instruction, project);
+      if (kind === 'analysis') {
+        tokenController.render();
+        void tokenController.refresh();
+      }
+      systemAiUiController.render(); renderApiUsageDashboard();
+      return result;
+    } catch (error) {
+      if (project.provider === 'system') handleSystemApiError(error);
+      throw error;
+    }
+  },
   getLocale: () => state.language, getPracticeMode: () => practiceController?.getMode() || 'question',
   waitUntilReady: async () => { await window.tableTopicsCloud?.ready; },
   extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
@@ -331,13 +336,14 @@ practiceController = PracticeController.createPracticeController({
 });
 
 function getActiveProject() {
-  const current = aiSettings.projects.find(project => project.id === aiSettings.activeId) || aiSettings.projects[0];
-  return byokController.getActiveProject(current,
-    Boolean(window.tableTopicsCloud?.isSignedIn?.()), systemAiUiController?.isExhausted());
+  const current = aiSettingsOwner.getActiveProject();
+  let provider = SystemAI.selectProvider({ signedIn: Boolean(window.tableTopicsCloud?.isSignedIn?.()),
+    enableByok: ENABLE_BYOK, project: current });
+  if (provider === 'system' && systemAiUiController?.isExhausted()) provider = 'builtin';
+  return current.provider === provider ? current : aiSettingsOwner.getProjectFor(provider) || current;
 }
 function managedProject(provider) {
-  const id = `managed_${provider}`;
-  return aiSettings.projects.find(item => item.id === id && item.provider === provider) || null;
+  return aiSettingsOwner.getProjectFor(provider);
 }
 
 function initSystemAi() {
@@ -349,34 +355,40 @@ function initSystemAi() {
   $('#systemAiSigninButton').onclick = () => $('#accountButton').click();
   $('#tokenExchangeUnits').value = '1';
   tokenController.initialize();
-  byokController.initialize();
+  initializeByokUi();
   window.addEventListener('tabletopics:auth', refreshSystemAiUi);
   systemAiUiController.initialize();
   refreshSystemAiUi();
 }
 
+function initializeByokUi() {
+  if (byokController) return byokController.initialize();
+  for (const id of ['providerSelect', 'endpointInput', 'apiKeyInput', 'modelSelect',
+    'transcriptionModelInput', 'transcriptionEndpointInput', 'projectNameInput']) {
+    $(`#${id}`).closest('label').classList.add('hidden');
+    $(`#${id}`).disabled = true;
+  }
+  for (const id of ['newProjectButton', 'deleteProjectButton', 'apiUsageSection',
+    'testConnectionButton', 'connectionTestStatus']) $(`#${id}`).classList.add('hidden');
+  $('.security-note')?.classList.add('hidden');
+  $('.transcription-settings .field-help')?.classList.add('hidden');
+}
+
 function ensureManagedProjects() {
-  const projectCount = aiSettings.projects.length;
-  aiSettings = SystemAI.prepareSettings(aiSettings, t);
-  if (aiSettings.projects.length !== projectCount) persistAISettings();
+  const current = aiSettingsOwner.getSnapshot();
+  const prepared = SystemAI.prepareSettings(current, t);
+  if (JSON.stringify(prepared) !== JSON.stringify(current)) aiSettingsOwner.replaceAll(prepared);
 }
 
 function refreshSystemAiUi() {
   systemAiUiController?.render();
   tokenController.render();
-  byokController.refreshManagedSettings(renderManagedProjectSettings);
+  if (byokController) byokController.refreshManagedSettings(renderManagedProjectSettings);
+  else renderManagedProjectSettings();
 }
 
-function systemAiClient(owner) {
-  return SystemAI.createOwnerClient({ fetch: (...args) => fetch(...args), owner,
-    getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
-    getAccessToken: () => window.tableTopicsCloud?.getAccessToken?.() });
-}
 function tokenClient(owner) {
-  return TokenUI.createClient({ fetch: (...args) => fetch(...args), getAccessToken: async () => {
-    const token = await window.tableTopicsCloud?.getAccessToken?.();
-    return owner === window.tableTopicsCloud?.getUserId?.() ? token : null;
-  } });
+  return systemAiGateway.createOwnerClient(owner, args => TokenUI.createClient(args));
 }
 const tokenController = TokenUI.createTokenController({
   document, tokenApi: tokenClient, getOwner: () => window.tableTopicsCloud?.getUserId?.(),
@@ -384,10 +396,21 @@ const tokenController = TokenUI.createTokenController({
   onSignIn: () => { $('#tokenDialog').close(); $('#accountButton').click(); },
   onExchanged: refreshSystemBalance
 });
+const systemAiGateway = SystemAIGateway.createSystemAiGateway({
+  SystemAI, fetch: (...args) => fetch(...args),
+  getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
+  getAccessToken: () => window.tableTopicsCloud?.getAccessToken?.(), repository: practiceRepository,
+  getSystemProject: () => managedProject('system'),
+  systemAiUi: { setBalance: (...args) => systemAiUiController.setBalance(...args),
+    markExhausted: (...args) => systemAiUiController.markExhausted(...args) },
+  tokenController, normalizeUsage: normalizeApiUsage, makeId, t,
+  enabled: ENABLE_BYOK, byok: byokController,
+  isCreditExhausted: () => systemAiUiController?.isExhausted()
+});
 systemAiUiController = SystemAIUI.createSystemAiUiController({
   getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
   isSignedIn: () => Boolean(window.tableTopicsCloud?.isSignedIn?.()),
-  fetchBalance: owner => systemAiClient(owner).balance(),
+  fetchBalance: owner => systemAiGateway.balance(owner),
   renderNotice: ({ signedIn, exhausted }) => {
     $('#systemAiNoticeText').textContent = t(!signedIn ? 'systemAi.signInHint'
       : exhausted ? 'systemAi.creditExhausted' : 'systemAi.ready');
@@ -435,11 +458,11 @@ function renderManagedProjectSettings(force = false) {
 
 function saveManagedProject() {
   const project = getActiveProject();
-  project.prompt = $('#promptInput').value.trim() || t('systemAi.defaultPrompt');
-  project.smartCorrection = $('#smartCorrectionInput').checked;
-  project.transcriptionMode = project.provider === 'system' ? $('#transcriptionModeSelect').value : 'browser';
-  aiSettings.activeId = project.id;
-  persistAISettings();
+  aiSettingsOwner.saveManagedProject(project.id, {
+    prompt: $('#promptInput').value.trim() || t('systemAi.defaultPrompt'),
+    smartCorrection: $('#smartCorrectionInput').checked,
+    transcriptionMode: project.provider === 'system' ? $('#transcriptionModeSelect').value : 'browser'
+  });
   renderManagedProjectSettings();
   $('#settingsDialog').close();
   toast(t('systemAi.saved'));
@@ -459,23 +482,22 @@ function renderSystemBalance(balance) {
     : t('systemAi.balanceUnknown');
 }
 
-function recordSystemUsage(project, data, kind, startedAt, expectedOwner) {
-  const tokens = normalizeApiUsage(data.usage);
-  practiceRepository.appendUsage({ id: makeId('usage'), createdAt: new Date().toISOString(), projectId: project.id,
-    projectName: t('systemAi.name'), provider: 'system', model: t('systemAi.serverModel'), kind, status: 'success', error: '',
-    ...tokens, audioSeconds: Number(data.usage.audioSeconds) || 0, inputRate: 0, outputRate: 0,
-    estimatedCost: data.cost, priced: true, durationMs: Date.now() - startedAt });
-  systemAiUiController.recordUsage(data.balance, expectedOwner ?? window.tableTopicsCloud?.getUserId?.());
-  renderApiUsageDashboard();
-}
-
 function initTranslate() {
   translateController = TranslateUI.createTranslateController({
     document,
-    translate: (request, owner) => callSystemApi('translate', request, owner),
+    translate: async request => {
+      try {
+        const data = await systemAiGateway.translate(request);
+        systemAiUiController.render(); renderApiUsageDashboard();
+        return data;
+      } catch (error) {
+        systemAiUiController.render();
+        if (error.code === 'unauthorized') $('#systemAiSigninButton').classList.remove('hidden');
+        throw error;
+      }
+    },
     addReviewCard: card => practiceRepository.addReviewCard(card),
     restoreReviewCard: id => practiceRepository.restoreReviewCard(id),
-    appendUsage: entry => recordSystemUsage(managedProject('system'), entry, 'translation', entry.startedAt, entry.owner),
     t, getLocale: () => state.language,
     getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
     onSignIn: () => $('#accountButton').click(), onCreditExhausted: () => tokenController.open(),
@@ -484,36 +506,8 @@ function initTranslate() {
   translateController.initialize();
 }
 
-function callSystemApi(operation, input, owner = window.tableTopicsCloud?.getUserId?.() || null) {
-  const client = systemAiClient(owner);
-  if (!['respond', 'translate', 'transcribe', 'balance'].includes(operation)) {
-    throw new TypeError('Unsupported system AI operation');
-  }
-  return client[operation](input);
-}
-
-async function callSystemText(instruction, project, kind) {
-  const owner = window.tableTopicsCloud?.getUserId?.() || null;
-  const startedAt = Date.now();
-  try {
-    const data = await callSystemApi('respond', { instructions:
-      `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`,
-    input: instruction, kind }, owner);
-    recordSystemUsage(project, data, kind, startedAt, owner);
-    if (kind === 'analysis') {
-      tokenController.setCheckIn(data.checkIn);
-      void tokenController.refresh();
-    }
-    return data.text;
-  } catch (error) {
-    handleSystemApiError(error);
-    throw error;
-  }
-}
-
 function handleSystemApiError(error) {
   if (error.fallbackToBuiltin) {
-    systemAiUiController.markExhausted(window.tableTopicsCloud?.getUserId?.() || null);
     refreshSystemAiUi();
   }
   error.message = t(error.messageKey || 'systemAi.networkError');
@@ -530,14 +524,9 @@ async function transcribeWithSystem(blob, project) {
   }
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
-  const owner = window.tableTopicsCloud?.getUserId?.() || null;
-  const startedAt = Date.now();
   try {
-    const data = await callSystemApi('transcribe', {
-      file: blob, prompt: t('systemAi.transcriptionPrompt')
-    }, owner);
-    recordSystemUsage(project, data, 'transcription', startedAt, owner);
-    let text = data.text;
+    let text = await systemAiGateway.transcribe(blob, project);
+    systemAiUiController.render(); renderApiUsageDashboard();
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
     setTranscriptionApiStatus(t('systemAi.transcriptionDone'), 'success');
@@ -607,20 +596,20 @@ function normalizeApiUsage(usage={}){return CoachParsing.normalizeApiUsage(usage
 function parseScore(value, fallback=0) { return CoachParsing.parseScore(value,fallback); }
 function baseScoreForCategory(name,r) { return CoachParsing.baseScoreForCategory(name,r); }
 function normalizeCoachResult(r,text='') { return CoachParsing.normalizeCoachResult(r,text); }
-function persistAISettings() {
-  if (!dataRecovery.isWriteBlocked(AI_CONFIG_KEY)) dataRecovery.write(AI_CONFIG_KEY, JSON.stringify(aiSettings));
-}
 function renderApiUsageDashboard() {
-  return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
+  if (byokController) return byokController.renderApiUsageDashboard(renderSystemUsageDashboard);
+  return renderSystemUsageDashboard();
 }
 function formatTokenCount(value) {
   return new Intl.NumberFormat(state.language).format(finiteNumber(value));
 }
 function renderProjectSettings() {
-  return byokController.renderProjectSettings(renderManagedProjectSettings);
+  if (byokController) return byokController.renderProjectSettings(renderManagedProjectSettings);
+  return renderManagedProjectSettings();
 }
 function syncTranscriptionQuickPicker() {
-  return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  if (byokController) return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  return syncManagedTranscriptionPicker();
 }
 function setTranscriptionApiStatus(message, type = '') {
   const element = $('#transcriptionApiStatus');
@@ -653,7 +642,8 @@ function initSettings() {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeSettingsMenu();
   });
-  byokController.initializeSettings();
+  if (byokController) byokController.initializeSettings();
+  else $('#saveProjectButton').onclick = saveManagedProject;
   const openUsage = openApiUsage;
   $('#apiUsageButton').onclick = openUsage;
   $('#openApiUsageButton').onclick = openUsage;
@@ -693,7 +683,10 @@ function updateCharCount() {
     ? count + ' characters' : count + ' ' + String.fromCharCode(0x5b57);
 }
 async function transcribeAudioBlobV2(blob, project) {
-  return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
+  if (project.provider === 'system') return transcribeWithSystem(blob, project);
+  return systemAiGateway.transcribe(blob, project).then(text => {
+    renderApiUsageDashboard(); return text;
+  });
 }
 function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
 function hasPendingAuthCallback(){
@@ -783,7 +776,14 @@ function init() {
   initFeedback();
   renderVersionHistory();$('#versionHistoryButton').onclick=()=>{closeSettingsMenu();renderVersionHistory();$('#versionHistoryDialog').showModal();};$('#closeVersionHistoryButton').onclick=()=>$('#versionHistoryDialog').close();
   syncTranscriptionQuickPicker();
-  $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
+  $('#transcriptionModeQuick').onchange=e=>{
+    if (byokController) return byokController.changeTranscriptionMode(e.target.value);
+    const project = getActiveProject();
+    if (project.provider === 'system') {
+      aiSettingsOwner.updateProject(project.id, { transcriptionMode: e.target.value });
+      syncManagedTranscriptionPicker();
+    }
+  };
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
   practiceStatsController.initialize();
   reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();

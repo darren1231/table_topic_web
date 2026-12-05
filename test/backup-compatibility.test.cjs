@@ -64,8 +64,8 @@ practiceController.toggleReviewCard(saved.history[0].metrics,0,{checked:true});
     practiceRepository.legacy.withDraft(saved=>{saved.scripts=[{id:'legacy',paragraphs:[{id:'p',text:'Old manuscript',
       versions:[],analyses:[{id:'a',overview:'Legacy result'}]}],fullReviews:[]}];});\
 `);
-  b.run(`byokController.recordApiUsage({id:'test',name:'Test',provider:'openai',model:'test'},
-    {usage:{input_tokens:50,output_tokens:20},kind:'analysis'});`);
+  b.run(`systemAiGateway.recordUsage({id:'test',name:'Test',provider:'openai',model:'test'},
+    {usage:{input_tokens:50,output_tokens:20}}, {kind:'analysis',startedAt:Date.now()});`);
   const original = JSON.parse(b.run('JSON.stringify(saved)'));
   assert.equal(original.history.length, 1);
   assert.equal(original.reviewEvents.length, 1);
