@@ -37,6 +37,15 @@ let aiSettings = dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.valid
   ] }) });
 const recoveryNotice = StorageRecovery.createNotice({ document, recovery: dataRecovery, t,
   download: text => downloadBackupBlob(new Blob([text], { type: 'application/json' }), 'table-topics-recovery.json') });
+function renderWakeLockStatus(status) {
+  const element = $('#wakeLockStatus');
+  if (!element) return;
+  element.hidden = status === 'idle';
+  element.textContent = status === 'active' ? t('wakeLock.active')
+    : status === 'unavailable' ? t('wakeLock.unavailable') : '';
+}
+const appWakeLock = WakeLock.createWakeLock({ navigator: window.navigator, document,
+  onStatus: renderWakeLockStatus });
 const speechController = SpeechController.createSpeechController({
   speechSynthesis: window.speechSynthesis, SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
   SpeechUtils, document,
@@ -44,6 +53,7 @@ const speechController = SpeechController.createSpeechController({
     validate: PracticeData.validateSpeechSettings, fallback: () => ({ voiceURI: '', rate: 0.9 })
   }),
   writeSettings: settings => dataRecovery.write(SPEECH_SETTINGS_KEY, settings),
+  wakeLock: appWakeLock,
   t, ui, toast, setTimeout: (...args) => globalThis.setTimeout(...args),
   clearTimeout: (...args) => globalThis.clearTimeout(...args)
 });
@@ -231,16 +241,6 @@ function basicEnglishGrammarReview(text){return BuiltinCoach.basicEnglishGrammar
 // Provider boundary: replace these methods with calls to any AI backend later.
 const localProvider = BuiltinCoach.createLocalProvider({questionTemplates,getLanguage:()=>state.language});
 function activeTranscriptionMode(){const project=getActiveProject();return project.provider==='builtin'?'browser':project.transcriptionMode||'browser';}
-
-function renderWakeLockStatus(status) {
-  const element = $('#wakeLockStatus');
-  if (!element) return;
-  element.hidden = status === 'idle';
-  element.textContent = status === 'active' ? t('wakeLock.active')
-    : status === 'unavailable' ? t('wakeLock.unavailable') : '';
-}
-const appWakeLock = WakeLock.createWakeLock({ navigator: window.navigator, document,
-  onStatus: renderWakeLockStatus });
 
 const recordingController = RecordingController.createRecordingController({
   document, window, getMediaDevices: () => navigator.mediaDevices,

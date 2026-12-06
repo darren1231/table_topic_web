@@ -3,11 +3,23 @@
   else root.SpeechController = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   function createSpeechController({ speechSynthesis, SpeechSynthesisUtterance, SpeechUtils,
-    document, readSettings, writeSettings, t, ui, toast, setTimeout = globalThis.setTimeout,
+    document, readSettings, writeSettings, wakeLock = { acquire() {}, release() {} },
+    t, ui, toast, setTimeout = globalThis.setTimeout,
     clearTimeout = globalThis.clearTimeout }) {
     let settings = readSettings(), utterance = null, controls = null, chunks = [];
+    let holdsWakeLock = false;
     let queue = SpeechUtils.createQueueState(), voicesChanged = null;
     let playButton = null, stopButton = null, voiceSelect = null, rateSelect = null;
+    function acquireSpeechLock() {
+      if (holdsWakeLock) return;
+      holdsWakeLock = true;
+      wakeLock.acquire('speech');
+    }
+    function releaseSpeechLock() {
+      if (!holdsWakeLock) return;
+      holdsWakeLock = false;
+      wakeLock.release('speech');
+    }
     function resetControls() {
       if (playButton) playButton.textContent = `▶ ${ui('朗讀', 'Listen')}`;
       if (stopButton) stopButton.disabled = true;
@@ -19,6 +31,7 @@
       queue = SpeechUtils.resetQueueState(queue);
       chunks = [];
       speechSynthesis?.cancel();
+      releaseSpeechLock();
       resetControls();
     }
     function populateVoices(container, language) {
@@ -49,6 +62,7 @@
         resetControls();
         chunks = [];
         queue = SpeechUtils.resetQueueState(queue);
+        releaseSpeechLock();
         return;
       }
       const next = new SpeechSynthesisUtterance(chunk.text);
@@ -119,6 +133,7 @@
         if (controls === actionBar && !queue.stopped) {
           if (queue.paused) {
             queue.paused = false;
+            acquireSpeechLock();
             if (speechSynthesis.paused) speechSynthesis.resume();
             else playNextChunk();
             play.textContent = `Ⅱ ${ui('暫停', 'Pause')}`;
@@ -129,6 +144,7 @@
               queue.timeoutId = null;
             }
             speechSynthesis.pause();
+            releaseSpeechLock();
             play.textContent = `▶ ${ui('繼續', 'Resume')}`;
           }
           return;
@@ -146,6 +162,7 @@
         rateSelect = rate;
         play.textContent = `Ⅱ ${ui('暫停', 'Pause')}`;
         stop.disabled = false;
+        acquireSpeechLock();
         playNextChunk();
       };
       stop.onclick = stopAll;
