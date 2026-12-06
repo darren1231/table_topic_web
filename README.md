@@ -55,6 +55,9 @@
 - 管理員後台（`/admin`）查看每位使用者的用量、費用、代幣與連續天數。
 - 登入後可從設定選單送出問題或建議、查看處理進度；管理員可分類、寫備註，確認草稿後建立公開的 GitHub issue。
 
+**贅字與語速**
+- 錄音練習報告顯示原始逐字稿的贅字次數、各詞次數與語速，趨勢頁比較自己的每分鐘贅字與語速；不增加 AI 呼叫。辨識可能省略部分贅字。
+
 ## 架構總覽
 
 設計模式、依賴規則與協作流程見 [AGENTS.md](AGENTS.md)。
@@ -72,6 +75,7 @@
 
 | 目錄或檔案 | 內容 |
 | --- | --- |
+| `public/speech-metrics.js` | 純函式統計四語贅字、計算字／詞每分鐘語速，並與最近十筆同語言練習比較。 |
 | `public/` | 網站本體，Vercel 只發布這個資料夾 |
 | `public/app.js` | 主程式 |
 | `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
