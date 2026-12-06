@@ -125,6 +125,11 @@ test('trend SVG scales its axis for speech rates above the score range', () => {
   assert.match(svg, /<text[^>]*>200<\/text>/);
 });
 
+test('speech metric axes start at zero and scale independently for low and high values', () => {
+  assert.deepEqual(api().trendScale([4]), { maxValue: 4, ticks: [0, 1, 2, 3, 4] });
+  assert.deepEqual(api().trendScale([120]), { maxValue: 200, ticks: [0, 50, 100, 150, 200] });
+});
+
 test('app adapters read current history and current filter state after changes', () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
   b.mutate(`saved.history = ${JSON.stringify(history)};`);

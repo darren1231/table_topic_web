@@ -90,8 +90,10 @@ test('mocked transcription metrics appear in the report, history and trend chart
   await page.screenshot({ path: testInfo.outputPath('speech-metrics-report.png'), fullPage: true });
   await page.locator('#settingsButton').click();
   await page.locator('#scoreTrendsButton').click();
-  await expect(page.locator('#speechTrendChart .series-fillers')).toBeVisible();
-  await expect(page.locator('#speechTrendChart .series-speech-rate')).toBeVisible();
+  await expect(page.locator('#fillerTrendChart .series-fillers')).toBeVisible();
+  await expect(page.locator('#speechRateTrendChart .series-speech-rate')).toBeVisible();
+  await expect(page.locator('#fillerTrendChart .chart-grid text').first()).toHaveText('0');
+  await expect(page.locator('#speechRateTrendChart .chart-grid text').first()).toHaveText('0');
   await page.screenshot({ path: testInfo.outputPath('speech-metrics-trends.png'), fullPage: true });
   await page.goto('/#practice');
   await expect(page.locator('#historyList .history-item')).toHaveCount(1);

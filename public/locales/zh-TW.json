@@ -695,6 +695,8 @@
     "speechMetrics.sameAsAverage": "和個人最近平均相同",
     "speechMetrics.average": "個人最近平均",
     "speechMetrics.trendTitle": "贅字與語速趨勢",
+    "speechMetrics.fillersTrendTitle": "???????",
+    "speechMetrics.rateTrendTitle": "????",
     "speechMetrics.fillersPerMinute": "每分鐘贅字次數",
     "speechMetrics.speechRate": "語速",
     "speechMetrics.noRecordedData": "完成錄音練習後，這裡會顯示贅字與語速趨勢。",

@@ -99,11 +99,13 @@
     }
     function renderScoreTrends() {
       const entries = getTrendEntries(), chart = $('#scoreTrendChart'), metricChart = $('#metricTrendChart');
-      const speechChart = $('#speechTrendChart');
-      $('#speechTrendTitle').textContent = t('speechMetrics.trendTitle');
+      const fillerChart = $('#fillerTrendChart'), rateChart = $('#speechRateTrendChart');
+      $('#fillerTrendTitle').textContent = t('speechMetrics.fillersTrendTitle');
+      $('#speechRateTrendTitle').textContent = t('speechMetrics.rateTrendTitle');
       $('#speechFillersLabel').textContent = t('speechMetrics.fillersPerMinute');
       $('#speechRateLabel').textContent = t('speechMetrics.speechRate');
-      speechChart.setAttribute('aria-label', t('speechMetrics.trendTitle'));
+      fillerChart.setAttribute('aria-label', t('speechMetrics.fillersTrendTitle'));
+      rateChart.setAttribute('aria-label', t('speechMetrics.rateTrendTitle'));
       startButtons.forEach(button => { button.onclick = null; });
       startButtons = [];
       if (!entries.length) {
@@ -142,19 +144,20 @@
         { label: ui('表達流暢','Fluency'), className: 'series-fluency',
           value: entry => entry.metrics?.fluency ?? entry.score }
       ]);
-      const speechEntries = entries.filter(entry => Number.isFinite(entry.speechMetrics?.durationSeconds)
+      const fillerEntries = entries.filter(entry => Number.isFinite(entry.speechMetrics?.durationSeconds)
         && entry.speechMetrics.durationSeconds > 0);
-      const speechValues = speechEntries.flatMap(entry => [
-        entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds,
-        entry.speechMetrics.rate
-      ]).filter(Number.isFinite);
-      const speechMax = Math.max(10, Math.ceil(Math.max(0, ...speechValues) / 10) * 10);
-      speechChart.innerHTML = speechEntries.length ? stats.trendSvg(speechEntries, [
-        { label: ui('瘚蝭','Fillers / min'), className: 'series-fillers',
-          value: entry => entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds },
-        { label: ui('隤芣?蝯?','Speaking rate'), className: 'series-speech-rate',
+      const rateEntries = fillerEntries.filter(entry => Number.isFinite(entry.speechMetrics.rate));
+      const fillerScale = stats.trendScale(fillerEntries.map(entry =>
+        entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds));
+      const rateScale = stats.trendScale(rateEntries.map(entry => entry.speechMetrics.rate));
+      fillerChart.innerHTML = fillerEntries.length ? stats.trendSvg(fillerEntries, [
+        { label: t('speechMetrics.fillersPerMinute'), className: 'series-fillers',
+          value: entry => entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds }
+      ], fillerScale) : `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
+      rateChart.innerHTML = rateEntries.length ? stats.trendSvg(rateEntries, [
+        { label: t('speechMetrics.speechRate'), className: 'series-speech-rate',
           value: entry => entry.speechMetrics.rate }
-      ], { maxValue: speechMax }) : `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
+      ], rateScale) : `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
       chart.setAttribute('aria-label', ui(`最近 ${entries.length} 次練習，最新 ${latest} 分，平均 ${average} 分`,
         `Last ${entries.length} practices: latest ${latest}, average ${average}`));
     }

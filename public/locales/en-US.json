@@ -695,6 +695,8 @@
     "speechMetrics.sameAsAverage": "Same as your recent average",
     "speechMetrics.average": "Your recent average",
     "speechMetrics.trendTitle": "Filler and speaking rate trends",
+    "speechMetrics.fillersTrendTitle": "Filler frequency trend",
+    "speechMetrics.rateTrendTitle": "Speaking rate trend",
     "speechMetrics.fillersPerMinute": "Fillers per minute",
     "speechMetrics.speechRate": "Speaking rate",
     "speechMetrics.noRecordedData": "Record a practice to see filler and speaking rate trends here.",
