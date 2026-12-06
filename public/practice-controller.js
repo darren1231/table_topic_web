@@ -35,6 +35,18 @@
     if (speechMetrics) entry.speechMetrics = JSON.parse(JSON.stringify(speechMetrics));
     return entry;
   }
+  function createSpeechMetricsForAnswer({ recording, answer, language, transcriptionMode }, metrics) {
+    const rawText = recording.seconds > 0 ? recording.rawTranscript || answer : answer;
+    const source = recording.seconds > 0 ? recording.source ||
+      (transcriptionMode === 'api' ? 'api' : 'browser') : 'typed';
+    const counts = metrics?.countFillers(rawText, language);
+    const rate = source === 'typed' ? null : metrics?.speakingRate(rawText, recording.seconds,
+      language) || null;
+    const speech = counts ? { fillerTotal: counts.total, fillers: counts.fillers,
+      rate: rate?.rate ?? null, rateUnit: rate?.rateUnit || metrics.rateUnit(language),
+      durationSeconds: source === 'typed' ? null : recording.seconds, source } : null;
+    return { rawText, source, speech };
+  }
   function createPracticeController({ document, coach, recorder, repository, renderReportHtml,
     renderHistoryHtml, renderLegacyFeedbackHtml, renderRawResponse, bindSpeech,
     normalizeResult, createReviewCardDraft, confirm,
@@ -202,15 +214,9 @@
         return;
       }
       const language = getLanguage();
-      const rawAnswer = recording.seconds > 0 ? recording.rawTranscript || text : text;
-      const source = recording.seconds > 0 ? recording.source ||
-        (activeTranscriptionMode() === 'api' ? 'api' : 'browser') : 'typed';
-      const counts = speechMetrics?.countFillers(rawAnswer, language);
-      const rate = source === 'typed' ? null
-        : speechMetrics?.speakingRate(rawAnswer, recording.seconds, language) || null;
-      const speech = counts ? { fillerTotal: counts.total, fillers: counts.fillers,
-        rate: rate?.rate ?? null, rateUnit: rate?.rateUnit || speechMetrics.rateUnit(language),
-        durationSeconds: source === 'typed' ? null : recording.seconds, source } : null;
+      const speechData = createSpeechMetricsForAnswer({ recording, answer: text, language,
+        transcriptionMode: recording.seconds > 0 ? activeTranscriptionMode() : null }, speechMetrics);
+      const { speech } = speechData;
       const previousHistory = repository.getSnapshot().history;
       const speechComparison = speech && speechMetrics.compareToRecent
         ? speechMetrics.compareToRecent(previousHistory, language, speech) : null;
@@ -380,5 +386,6 @@
       presentReport, openHistoryDetail, toggleReviewCard,
       getMode: () => practice.mode, getCurrentHistoryId: () => practice.currentHistoryId || null };
   }
-  return { validateAnalysis, switchPracticeDraft, createHistoryEntry, createPracticeController };
+  return { validateAnalysis, switchPracticeDraft, createHistoryEntry, createSpeechMetricsForAnswer,
+    createPracticeController };
 });

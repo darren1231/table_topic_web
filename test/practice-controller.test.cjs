@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { validateAnalysis, switchPracticeDraft, createHistoryEntry } =
   require('../public/practice-controller.js');
+const SpeechMetrics = require('../public/speech-metrics.js');
+const { createSpeechMetricsForAnswer } = require('../public/practice-controller.js');
 
 test('analysis validation requires a manuscript title and rejects short or pending input', () => {
   assert.equal(validateAnalysis({ mode: 'manuscript', title: ' ', text: 'long enough answer',
@@ -63,4 +65,13 @@ test('history entry stores optional speech metrics beside coach analysis', () =>
     title: '', topic: 'Talk', question: 'Why?', answer: 'A longer answer here',
     result: { overall: 80 }, speechMetrics });
   assert.deepEqual(entry.speechMetrics, speechMetrics);
+});
+
+test('filler counts use the raw transcript even when polish changes the answer', () => {
+  const result = createSpeechMetricsForAnswer({ recording: { seconds: 60, rawTranscript:
+    'Um, um, I think we should go.', source: 'api' }, answer: 'I think we should go.',
+    language: 'en-US' }, SpeechMetrics);
+  assert.equal(result.speech.fillerTotal, 2);
+  assert.deepEqual(result.speech.fillers, { um: 2, uh: 0, like: 0, 'you know': 0,
+    so: 0, actually: 0 });
 });
