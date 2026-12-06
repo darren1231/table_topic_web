@@ -9,13 +9,16 @@ test('both recording modes acquire wake lock on start and release on pause and d
   for (const mode of ['browser', 'api']) {
     const b = recordingBrowser(mode, async () => Response.json({ text: 'Saved', usage: {}, cost: 0, balance: null }));
     await b.recording.start();
-    assert.ok(b.wake.acquires > 0);
-    b.recording.pause();
-    assert.ok(b.wake.releases > 0);
     await b.settle();
-    const releases = b.wake.releases;
+    assert.ok(b.wake.acquires > 0);
+    assert.equal(b.get('#wakeLockStatus').textContent, 'The screen will stay on');
+    b.recording.pause();
+    await b.settle();
+    assert.ok(b.wake.releases > 0);
+    assert.equal(b.get('#wakeLockStatus').textContent, '');
+    await b.settle();
     b.recording.reset();
-    assert.ok(b.wake.releases > releases);
+    assert.equal(b.run('appWakeLock.getStatus()'), 'idle');
     assert.equal(b.recording.getStatus().isRecording, false);
   }
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
@@ -229,6 +232,7 @@ test('recording scripts load before app and interruption messages exist intact i
   for (const locale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
     const messages = JSON.parse(fs.readFileSync(path.join(publicDir, `locales/${locale}.json`), 'utf8')).messages;
     assert.ok(messages['recording.interrupted'].includes('{time}'));
-    for (const key of ['recording.interrupted', 'recording.startFailed', 'recording.finish']) assert.ok(!messages[key].includes('??'));
+    for (const key of ['recording.interrupted', 'recording.startFailed', 'recording.finish',
+      'wakeLock.active', 'wakeLock.unavailable']) assert.ok(!messages[key].includes('??'));
   }
 });

@@ -108,3 +108,4 @@
 .translation-result-note { color: var(--muted); font-size: 14px; }
 .translation-save-error { color: var(--danger, #a33); }
 @media(max-width:760px) { .translation-results { grid-template-columns: 1fr; } }
+.wake-lock-status{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.wake-lock-status[hidden]{display:none}

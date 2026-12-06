@@ -215,7 +215,7 @@
         }
         recorder.start(500);
         apiRecordingSession = RecordingSession.resume(apiRecordingSession);
-        wakeLock.acquire(); captureState = 'recording';
+        captureState = 'recording';
         return true;
       } catch (error) {
         stopStream(stream);
@@ -293,7 +293,10 @@
           toast(ui('這個瀏覽器不支援音訊錄製', 'This browser does not support audio recording'));
           return false;
         }
-        if (!await beginApiSegment(project) || apiRecordingSession.status !== 'recording') return false;
+        wakeLock.acquire();
+        if (!await beginApiSegment(project) || apiRecordingSession.status !== 'recording') {
+          wakeLock.release(); return false;
+        }
       } else {
         browserFinalText = getTranscript();
         recognition = speechRecognition();
@@ -303,10 +306,11 @@
           return false;
         }
         try { recognition.start(); } catch { pause(); return false; }
+        wakeLock.acquire();
         captureState = 'recording';
       }
       const scrollPosition = window.scrollY;
-      isRecording = true; isPaused = false; wakeLock.acquire();
+      isRecording = true; isPaused = false;
       render();
       $('#recordStatus').textContent = currentMode === 'api'
         ? ui('正在錄製音訊，暫停後會自動轉錄', 'Recording audio. It will transcribe when paused.')

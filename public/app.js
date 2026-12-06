@@ -232,12 +232,23 @@ function basicEnglishGrammarReview(text){return BuiltinCoach.basicEnglishGrammar
 const localProvider = BuiltinCoach.createLocalProvider({questionTemplates,getLanguage:()=>state.language});
 function activeTranscriptionMode(){const project=getActiveProject();return project.provider==='builtin'?'browser':project.transcriptionMode||'browser';}
 
+function renderWakeLockStatus(status) {
+  const element = $('#wakeLockStatus');
+  if (!element) return;
+  element.hidden = status === 'idle';
+  element.textContent = status === 'active' ? t('wakeLock.active')
+    : status === 'unavailable' ? t('wakeLock.unavailable') : '';
+}
+const appWakeLock = WakeLock.createWakeLock({ navigator: window.navigator, document,
+  onStatus: renderWakeLockStatus });
+
 const recordingController = RecordingController.createRecordingController({
   document, window, getMediaDevices: () => navigator.mediaDevices,
   getMediaRecorder: () => window.MediaRecorder,
   getSpeechRecognition: () => window.SpeechRecognition || window.webkitSpeechRecognition,
   recorderOptions: type => SystemAI.recorderOptions(type),
-  wakeLock: { acquire: () => WakeLock.acquire(), release: () => WakeLock.release() },
+  wakeLock: { acquire: () => appWakeLock.acquire('recording'),
+    release: () => appWakeLock.release('recording') },
   RecordingSession, getMode: activeTranscriptionMode, getProject: getActiveProject,
   transcribe: transcribeAudioBlobV2,
   onTranscript: (text, { append = false } = {}) => {

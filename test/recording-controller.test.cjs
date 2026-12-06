@@ -26,7 +26,8 @@ function fixture({ mode = 'api', getUserMedia, transcribe, onTranscript } = {}) 
   b.context.navigator = { mediaDevices: devices };
   b.context.window.MediaRecorder = MediaRecorder;
   b.context.window.SpeechRecognition = Recognition;
-  const wake = { acquire() {}, release() {} };
+  const wake = { acquires: 0, releases: 0,
+    acquire() { this.acquires++; }, release() { this.releases++; } };
   const output = { transcript: 'unchanged', toasts: [] };
   let signedIn = false;
   const controller = Recording.createRecordingController({ document: b.context.document,
@@ -41,7 +42,8 @@ function fixture({ mode = 'api', getUserMedia, transcribe, onTranscript } = {}) 
     setInterval: b.context.setInterval, clearInterval: b.context.clearInterval,
     setTimeout: b.context.setTimeout, clearTimeout: b.context.clearTimeout,
     requestAnimationFrame: callback => callback(), formatTimer: seconds => `00:${String(seconds).padStart(2, '0')}` });
-  return { b, controller, devices, recorders, streams, recognitions, output, createStream, setSignedIn: value => { signedIn = value; } };
+  return { b, controller, devices, recorders, streams, recognitions, output, wake, createStream,
+    setSignedIn: value => { signedIn = value; } };
 }
 
 test('initialize is idempotent and dispose removes recording controls', async () => {
@@ -89,6 +91,18 @@ test('reset while microphone permission is pending rejects the late stream', asy
   assert.equal(f.controller.getStatus().isRecording, false);
   assert.equal(lateStream.stopped, true);
   assert.equal(f.recorders.length, 0);
+  f.controller.dispose();
+});
+
+test('API recording acquires the screen lock before awaiting microphone permission', async () => {
+  let resolveStream;
+  const f = fixture({ getUserMedia: () => new Promise(done => { resolveStream = done; }) });
+  const starting = f.controller.start();
+  assert.equal(f.wake.acquires, 1);
+  f.controller.reset();
+  resolveStream(f.createStream());
+  await starting;
+  assert.ok(f.wake.releases > 0);
   f.controller.dispose();
 });
 

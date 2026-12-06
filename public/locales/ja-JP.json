@@ -408,6 +408,8 @@
     "recording.interrupted": "録音が一時停止しました。{time} を保存しました。「録音を続ける」を押して再開してください。",
     "recording.startFailed": "マイクを起動できませんでした。「録音を続ける」を押して再試行してください。",
     "recording.finish": "停止して文字起こし",
+    "wakeLock.active": "画面は点灯したままになります",
+    "wakeLock.unavailable": "このブラウザーでは画面を点灯したままにできません。端末の自動ロック時間を調整してください。",
     "admin.title": "AI 利用記録の管理",
     "admin.denied": "アクセス権がありません",
     "admin.signInRequired": "先にログインしてください",

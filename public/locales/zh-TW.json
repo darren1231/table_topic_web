@@ -402,6 +402,8 @@
     "recording.interrupted": "錄音已暫停，已保留 {time}。按「繼續錄製」接著錄。",
     "recording.startFailed": "無法啟動麥克風，請按「繼續錄製」重試。",
     "recording.finish": "停止並轉錄",
+    "wakeLock.active": "螢幕會保持開啟",
+    "wakeLock.unavailable": "此瀏覽器無法保持螢幕開啟，請調整裝置的自動鎖定時間",
     "admin.title": "AI 使用紀錄管理",
     "admin.denied": "沒有權限",
     "admin.signInRequired": "請先登入",

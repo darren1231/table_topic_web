@@ -402,6 +402,8 @@
     "recording.interrupted": "Recording paused. Saved {time}. Tap “Continue recording” to resume.",
     "recording.startFailed": "Could not start the microphone. Tap “Continue recording” to try again.",
     "recording.finish": "Stop and transcribe",
+    "wakeLock.active": "The screen will stay on",
+    "wakeLock.unavailable": "This browser cannot keep the screen on. Adjust your device’s auto-lock time.",
     "admin.title": "AI Usage Administration",
     "admin.denied": "Access denied",
     "admin.signInRequired": "Please sign in first",
