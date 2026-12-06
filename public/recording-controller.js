@@ -41,6 +41,11 @@
       $('#recordVisual').classList.toggle('transcribing', isTranscribing);
       $('#resumeRecordButton').disabled = isRecording || Boolean(apiStarting)
         || (isTranscribing && mode() !== 'api');
+      const labelKey = captureState === 'recording' || captureState === 'starting'
+        ? 'recording.inProgressButton'
+        : ['paused', 'interrupted'].includes(captureState)
+          ? 'recording.resumeButton' : 'recording.startButton';
+      $('#resumeRecordLabel').textContent = t(labelKey);
       $('#pauseRecordButton').disabled = !isRecording;
       $('#restartRecordButton').disabled = isTranscribing && mode() !== 'api';
       $('#stopRecordButton').classList.toggle('hidden', mode() !== 'api'
@@ -250,7 +255,7 @@
       instance.onerror = event => {
         if (event.error === 'aborted') return;
         if (event.error === 'no-speech') { $('#recordStatus').textContent = ui('正在聽你說話⋯', 'Listening…'); return; }
-        toast(ui('語音辨識暫時中斷，請按「繼續錄製」', 'Speech recognition paused. Tap “Continue recording”.'));
+        toast(t('recording.pausedHint'));
         pause();
       };
       instance.onend = () => {
@@ -271,7 +276,7 @@
             $('#recordStatus').textContent = ui('正在聽你說話⋯', 'Listening…');
           } catch {
             pause();
-            toast(ui('錄音已暫停，請再按一次繼續', 'Recording paused. Tap Continue again.'));
+            toast(t('recording.resumeHint'));
           }
         }, 180);
       };
@@ -327,7 +332,7 @@
       stopTimer(); clearTimeout(recognitionRestartTimer); recognitionRestartTimer = null;
       render();
       if (recognition) { try { recognition.stop(); } catch {} }
-      $('#recordStatus').textContent = ui('已暫停，可繼續錄製或重新開始', 'Paused. Continue recording or start over.');
+      $('#recordStatus').textContent = t('recording.pausedStatus');
     }
     function stop() {
       if (mode() !== 'api') {
@@ -355,7 +360,7 @@
       stopTimer(); seconds = 0; captureState = 'idle';
       $('#timer').textContent = '00:00'; render();
       if (announce) {
-        $('#recordStatus').textContent = ui('內容已清除，點「繼續錄製」重新開始', 'Cleared. Tap “Continue recording” to start again.');
+        $('#recordStatus').textContent = t('recording.cleared');
         toast(ui('錄音與逐字稿已清除', 'Recording and transcript cleared'));
       }
     }

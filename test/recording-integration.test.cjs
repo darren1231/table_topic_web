@@ -205,6 +205,7 @@ test('microphone denial leaves recording stopped and allows an explicit retry', 
   assert.equal(b.recording.getStatus().isRecording, false);
   assert.equal(b.get('#resumeRecordButton').disabled, false);
   assert.ok(b.get('#recordStatus').textContent.includes('Could not start'));
+  assert.equal(b.get('#resumeRecordLabel').textContent, 'Start recording');
   b.context.navigator.mediaDevices.getUserMedia = original;
   await b.recording.resume();
   assert.equal(b.recording.getStatus().isRecording, true);
@@ -232,7 +233,15 @@ test('recording scripts load before app and interruption messages exist intact i
   for (const locale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
     const messages = JSON.parse(fs.readFileSync(path.join(publicDir, `locales/${locale}.json`), 'utf8')).messages;
     assert.ok(messages['recording.interrupted'].includes('{time}'));
-    for (const key of ['recording.interrupted', 'recording.startFailed', 'recording.finish',
+    for (const key of ['recording.interrupted', 'recording.startButton', 'recording.resumeButton',
+      'recording.inProgressButton', 'recording.startFailed', 'recording.pausedStatus',
+      'recording.pausedHint', 'recording.resumeHint', 'recording.cleared', 'recording.finish',
       'wakeLock.active', 'wakeLock.unavailable']) assert.ok(!messages[key].includes('??'));
+    assert.ok(messages['recording.startFailed'].includes(messages['recording.startButton']), locale);
+    assert.ok(messages['recording.pausedHint'].includes(messages['recording.resumeButton']), locale);
+    for (const key of ['recording.interrupted', 'recording.pausedStatus', 'recording.cleared']) {
+      const buttonKey = key === 'recording.cleared' ? 'recording.startButton' : 'recording.resumeButton';
+      assert.ok(messages[key].includes(messages[buttonKey]), `${locale}: ${key} matches its button`);
+    }
   }
 });

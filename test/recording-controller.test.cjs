@@ -106,6 +106,20 @@ test('API recording acquires the screen lock before awaiting microphone permissi
   f.controller.dispose();
 });
 
+test('record button label follows idle, recording, paused and stopped states', async () => {
+  const f = fixture();
+  const label = f.b.get('#resumeRecordLabel');
+  f.controller.initialize();
+  assert.equal(label.textContent, 'Start recording');
+  await f.controller.start();
+  assert.equal(label.textContent, 'Recording…');
+  f.controller.pause();
+  assert.equal(label.textContent, 'Continue recording');
+  f.controller.stop();
+  assert.equal(label.textContent, 'Start recording');
+  f.controller.dispose();
+});
+
 test('duplicate MediaRecorder onstop only uploads one segment and reports done', async () => {
   let uploads = 0;
   const f = fixture({ transcribe: async () => { uploads++; return 'recognized words'; } });
