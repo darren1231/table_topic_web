@@ -74,6 +74,7 @@
       }
       if (pending) return pending;
       const ticket = generation;
+      const fallbackTask = startFallback();
       let request;
       try { request = navigator.wakeLock?.request?.('screen'); } catch (error) {
         request = Promise.reject(error);
@@ -100,7 +101,7 @@
             return true;
           } catch {}
         }
-        const fallbackStarted = await startFallback();
+        const fallbackStarted = await fallbackTask;
         if (!active(ticket)) {
           if (ticket === generation) stopFallback();
           return false;

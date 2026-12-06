@@ -79,6 +79,19 @@ test('unsupported and rejected screen locks use a muted inline video and release
   }
 });
 
+test('starts video fallback in the same activation before a pending native request resolves', async () => {
+  let resolveRequest;
+  const f = fixture(() => new Promise(resolve => { resolveRequest = resolve; }), { fallback: true });
+  const acquiring = f.api.acquire('recording');
+  const video = f.videos.find(item => item.playing);
+  assert.ok(video?.playing);
+  resolveRequest({ released: false, addEventListener() {}, async release() { this.released = true; } });
+  assert.equal(await acquiring, true);
+  assert.equal(video.removed, true);
+  assert.equal(f.tracks[0].stopped, true);
+  await f.api.release('recording');
+});
+
 test('fallback failure reports unavailable instead of claiming the screen will stay on', async () => {
   const f = fixture(undefined, { unsupported: true, fallback: true, playFails: true });
   assert.equal(await f.api.acquire('recording'), false);
