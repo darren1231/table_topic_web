@@ -189,6 +189,17 @@ test('mocked transcription metrics appear in the report, history and trend chart
   await expect(page.locator('#historyCoachReport .speech-metrics')).toContainText('um: 2');
 });
 
+test('trend chart titles are translated in the Traditional Chinese interface', async ({
+  signedInPage: page
+}) => {
+  await prepare(page);
+  await page.locator('#languageSelect').selectOption('zh-TW');
+  await page.locator('#settingsButton').click();
+  await page.locator('#scoreTrendsButton').click();
+  await expect(page.locator('#fillerTrendTitle')).toHaveText('每分鐘贅字次數趨勢');
+  await expect(page.locator('#speechRateTrendTitle')).toHaveText('語速趨勢');
+});
+
 test('background interruption retains audio until explicit resume and appends two segments in order', async ({ signedInPage: page, sandbox }) => {
   await recordingWorkspace(page);
   let releaseFirst;

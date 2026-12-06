@@ -117,7 +117,9 @@
           `type="button" data-start-practice>${ui('開始第一次練習','Start practicing')}</button></div>`;
         chart.innerHTML = empty;
         metricChart.innerHTML = empty;
-        speechChart.innerHTML = `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
+        const emptySpeech = `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
+        fillerChart.innerHTML = emptySpeech;
+        rateChart.innerHTML = emptySpeech;
         startButtons = [...document.querySelectorAll('[data-start-practice]')];
         startButtons.forEach(button => { button.onclick = () => startPractice('question'); });
         return;
