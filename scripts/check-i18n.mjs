@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { findLocaleIntegrityErrors } from './locale-integrity.mjs';
 
 const locales = ['zh-TW', 'en-US', 'ja-JP', 'ar'];
 const catalogs = await Promise.all(locales.map(async locale => {
   const catalog = JSON.parse(await readFile(new URL(`../public/locales/${locale}.json`, import.meta.url)));
+  const integrityErrors = findLocaleIntegrityErrors(locale, catalog);
+  assert.deepEqual(integrityErrors, [], `${locale} locale text integrity errors: ${integrityErrors.join('; ')}`);
   assert.equal(catalog.meta.code, locale, `${locale}: meta.code must match its filename`);
   assert.ok(catalog.meta.htmlLang, `${locale}: meta.htmlLang is required`);
   assert.ok(catalog.meta.label, `${locale}: meta.label is required`);
