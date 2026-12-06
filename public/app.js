@@ -457,12 +457,27 @@ function saveManagedProject() {
   toast(t('systemAi.saved'));
 }
 
+function syncSmartCorrectionControls() {
+  const enabled = getActiveProject().smartCorrection !== false;
+  $('#smartCorrectionInput').checked = enabled;
+  $('#smartCorrectionQuick').checked = enabled;
+  $('#smartCorrectionQuickLabel').textContent = t('systemAi.autoPolish');
+  $('#smartCorrectionQuickControl').classList.toggle('hidden', activeTranscriptionMode() !== 'api');
+}
+
+function setSmartCorrection(enabled) {
+  getActiveProject().smartCorrection = Boolean(enabled);
+  persistAISettings();
+  syncSmartCorrectionControls();
+}
+
 function syncManagedTranscriptionPicker() {
   const project = getActiveProject();
   const mode = project.provider === 'system' ? project.transcriptionMode || 'browser' : 'browser';
   $('#transcriptionModeQuick').value = mode;
   $('#transcriptionModeQuick').disabled = project.provider !== 'system';
   setTranscriptionApiStatus(t(mode === 'api' ? 'systemAi.transcriptionReady' : 'systemAi.browserMode'));
+  syncSmartCorrectionControls();
 }
 
 function renderSystemBalance(balance) {
@@ -630,10 +645,14 @@ function formatTokenCount(value) {
   return new Intl.NumberFormat(state.language).format(finiteNumber(value));
 }
 function renderProjectSettings() {
-  return byokController.renderProjectSettings(renderManagedProjectSettings);
+  const result = byokController.renderProjectSettings(renderManagedProjectSettings);
+  syncSmartCorrectionControls();
+  return result;
 }
 function syncTranscriptionQuickPicker() {
-  return byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  const result = byokController.syncTranscriptionQuickPicker(syncManagedTranscriptionPicker);
+  syncSmartCorrectionControls();
+  return result;
 }
 function setTranscriptionApiStatus(message, type = '') {
   const element = $('#transcriptionApiStatus');
@@ -799,7 +818,12 @@ function init() {
   initFeedback();
   renderVersionHistory();$('#versionHistoryButton').onclick=()=>{closeSettingsMenu();renderVersionHistory();$('#versionHistoryDialog').showModal();};$('#closeVersionHistoryButton').onclick=()=>$('#versionHistoryDialog').close();
   syncTranscriptionQuickPicker();
-  $('#transcriptionModeQuick').onchange=e=>byokController.changeTranscriptionMode(e.target.value);
+  $('#transcriptionModeQuick').onchange=e=>{
+    byokController.changeTranscriptionMode(e.target.value);
+    syncSmartCorrectionControls();
+  };
+  $('#smartCorrectionInput').onchange=e=>setSmartCorrection(e.target.checked);
+  $('#smartCorrectionQuick').onchange=e=>setSmartCorrection(e.target.checked);
   $('#transcriptionModeSelect').onchange=e=>{$('#transcriptionModeQuick').value=e.target.value;};
   practiceStatsController.initialize();
   reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();

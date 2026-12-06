@@ -113,3 +113,6 @@
 .series-fillers polyline,.series-fillers circle{stroke:#277056;fill:#277056}
 .series-speech-rate polyline,.series-speech-rate circle{stroke:#d27b52;fill:#d27b52}
 .trend-empty-message{padding:36px 12px;color:var(--muted);text-align:center}
+.smart-correction-quick{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px auto 0;
+  color:var(--muted);font-size:12px}
+.smart-correction-quick input{width:16px;height:16px;margin:0;accent-color:var(--green)}

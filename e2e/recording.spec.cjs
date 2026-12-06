@@ -17,10 +17,98 @@ function transcription(text, spent = 0.01) {
   return { text, usage: { audioSeconds: 2, inputTokens: 0, outputTokens: 0 }, cost: 0.01,
     balance: { spent, credit: 1, balance: 1 - spent, exhausted: false } };
 }
+async function apiTranscriptionWorkspace(page, correction = true) {
+  await prepare(page);
+  await openMenu(page, 'openAiSettingsButton');
+  const setting = page.locator('#smartCorrectionInput');
+  if (correction) await setting.check();
+  else await setting.uncheck();
+  await page.locator('#transcriptionModeSelect').selectOption('api');
+  await page.locator('#saveProjectButton').click();
+  await page.locator('[data-practice-flow="manuscript"]').click();
+  await expect(page.locator('#transcriptionModeQuick')).toHaveValue('api');
+  await expect(page.locator('#smartCorrectionQuickControl')).toBeVisible();
+  if (correction) await expect(page.locator('#smartCorrectionQuick')).toBeChecked();
+  else await expect(page.locator('#smartCorrectionQuick')).not.toBeChecked();
+}
 function aiResponse(value, spent = 0.1) {
   return { text: JSON.stringify(value), usage: { inputTokens: 100, outputTokens: 50 }, cost: 0.05,
     balance: { spent, credit: 1, balance: 1 - spent, exhausted: false } };
 }
+
+test('quick polish setting syncs with AI settings, persists and hides in browser mode', async ({
+  signedInPage: page
+}, testInfo) => {
+  await apiTranscriptionWorkspace(page);
+  const quick = page.locator('#smartCorrectionQuick');
+  await expect(quick).toBeChecked();
+  await page.locator('#toast').evaluate(element => element.style.setProperty('display', 'none', 'important'));
+  await page.screenshot({ path: testInfo.outputPath('smart-correction-quick-toggle.png'), fullPage: true });
+  await page.locator('#toast').evaluate(element => element.style.removeProperty('display'));
+  await quick.uncheck();
+  await openMenu(page, 'openAiSettingsButton');
+  await expect(page.locator('#smartCorrectionInput')).not.toBeChecked();
+  await page.locator('#saveProjectButton').click();
+  await page.reload();
+  await page.goto('/');
+  await page.locator('[data-practice-flow="manuscript"]').click();
+  await expect(page.locator('#transcriptionModeQuick')).toHaveValue('api');
+  await expect(page.locator('#smartCorrectionQuickControl')).toBeVisible();
+  await expect(page.locator('#smartCorrectionQuick')).not.toBeChecked();
+  await page.locator('#transcriptionModeQuick').selectOption('browser');
+  await expect(page.locator('#smartCorrectionQuickControl')).toBeHidden();
+});
+
+test('quick polish toggle skips or performs the existing polish request', async ({
+  signedInPage: page, sandbox
+}) => {
+  await apiTranscriptionWorkspace(page, false);
+  const transcribed = 'Um, um, our garden brings neighbors together.';
+  const kinds = [];
+  sandbox.handleApi('transcribe', () => ({ body: transcription(transcribed), status: 200 }));
+  sandbox.handleApi('respond', request => {
+    const kind = request.postDataJSON().kind;
+    kinds.push(kind);
+    return { body: kind === 'polish'
+      ? { text: 'Our garden connects neighbors.', usage: { inputTokens: 10, outputTokens: 5 },
+        cost: 0.01, balance: { spent: 0.02, credit: 1, balance: 0.98, exhausted: false } }
+      : { text: JSON.stringify({ overall: 82, structure: 80, detail: 82, fluency: 84,
+        strength: 'Clear', improve: 'Add detail', summary: 'Good.', rewritten: 'Good.',
+        comparisons: [], improvements: [], scoreDetails: [] }), usage: { inputTokens: 10,
+        outputTokens: 5 }, cost: 0.01, balance: { spent: 0.03, credit: 1,
+        balance: 0.97, exhausted: false } }, status: 200 };
+  });
+  await page.locator('#resumeRecordButton').click();
+  await expect(page.locator('#recordVisual')).toHaveClass(/recording/);
+  await page.locator('#pauseRecordButton').click();
+  await expect(page.locator('#transcript')).toHaveValue(transcribed);
+  expect(kinds).toEqual([]);
+  await page.locator('#manuscriptTitleInput').fill('Community garden');
+  await page.locator('#analyzeButton').click();
+  await expect(page.locator('#coachReport .speech-metrics')).toContainText('um: 2');
+  expect(kinds).toEqual(['analysis']);
+});
+
+test('enabled quick polish continues to clean the transcript', async ({
+  signedInPage: page, sandbox
+}) => {
+  await apiTranscriptionWorkspace(page, true);
+  const kinds = [];
+  sandbox.handleApi('transcribe', () => ({ body: transcription(
+    'Um, um, our garden brings neighbors together.'), status: 200 }));
+  sandbox.handleApi('respond', request => {
+    kinds.push(request.postDataJSON().kind);
+    return { body: { text: 'Our garden connects all the neighbors in our community.',
+      usage: { inputTokens: 10, outputTokens: 5 }, cost: 0.01,
+      balance: { spent: 0.02, credit: 1, balance: 0.98, exhausted: false } }, status: 200 };
+  });
+  await page.locator('#resumeRecordButton').click();
+  await expect(page.locator('#recordVisual')).toHaveClass(/recording/);
+  await page.locator('#pauseRecordButton').click();
+  await expect(page.locator('#transcript')).toHaveValue(
+    'Our garden connects all the neighbors in our community.');
+  expect(kinds).toEqual(['polish']);
+});
 
 async function visibility(page, state) {
   // Browser lifecycle boundary only: real MediaRecorder, streams, app listeners

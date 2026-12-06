@@ -37,6 +37,17 @@ test('guide explains filler counts and speaking rate in all four languages', () 
   }
 });
 
+test('automatic polishing control and guide note are translated in all four languages', () => {
+  for (const [locale, messages] of Object.entries(catalogs)) {
+    assert.ok(messages['systemAi.autoPolish']);
+    assert.ok(messages['guide.section5.item7']);
+    if (locale !== 'zh-TW') {
+      assert.notEqual(messages['systemAi.autoPolish'], catalogs['zh-TW']['systemAi.autoPolish']);
+      assert.notEqual(messages['guide.section5.item7'], catalogs['zh-TW']['guide.section5.item7']);
+    }
+  }
+});
+
 test('every English Japanese and Arabic guide message is translated from Chinese', () => {
   for (const locale of ['en-US', 'ja-JP', 'ar']) {
     for (const key of guideKeys(catalogs['zh-TW'])) {

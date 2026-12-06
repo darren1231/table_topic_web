@@ -189,6 +189,10 @@
             <button class="record-control pause-control hidden" id="stopRecordButton" type="button"></button>
           </div>
           <label class="transcription-mode-picker"><span>轉錄方式</span><select id="transcriptionModeQuick"><option value="browser">瀏覽器即時辨識</option><option value="api">API 高品質轉錄</option></select></label>
+          <label id="smartCorrectionQuickControl" class="smart-correction-quick hidden">
+            <input id="smartCorrectionQuick" type="checkbox" checked>
+            <span id="smartCorrectionQuickLabel"></span>
+          </label>
           <div class="transcription-api-status" id="transcriptionApiStatus">目前使用瀏覽器即時辨識，不會呼叫 Audio API。</div>
         </div>
 
