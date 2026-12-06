@@ -77,6 +77,17 @@ test('hidden capture enters interrupted state and waits for explicit resume', as
   f.controller.reset(); f.controller.dispose();
 });
 
+test('API transcription retains raw wording separately from the polished transcript', async () => {
+  const f = fixture({ transcribe: async () => ({ text: 'Well, I agree.', rawText: 'Um, well, I agree.' }) });
+  f.controller.initialize();
+  await f.controller.start();
+  f.controller.pause();
+  await new Promise(done => setImmediate(done));
+  assert.equal(f.output.transcript, 'Well, I agree.');
+  assert.equal(f.controller.getStatus().rawTranscript, 'prior answer\nUm, well, I agree.');
+  f.controller.reset(); f.controller.dispose();
+});
+
 test('reset while microphone permission is pending rejects the late stream', async () => {
   let resolveStream;
   const f = fixture({ getUserMedia: () => new Promise(done => { resolveStream = done; }) });

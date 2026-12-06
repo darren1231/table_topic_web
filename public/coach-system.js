@@ -50,7 +50,8 @@
   function buildPolishPrompt(rawText) {
     return [
       'This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript.',
-      'Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments.',
+      'Add natural punctuation and paragraph breaks and correct only obvious recognition errors.',
+      'Preserve every audible filler and hesitation word, including repetitions; do not remove spoken repetitions.',
       'Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese.',
       'If the speaker switches languages within a sentence, keep that mixed-language structure.',
       'Do not add ideas, remove meaning, summarize, or change the speaker\'s style.',

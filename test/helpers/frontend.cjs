@@ -133,6 +133,7 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   };
   b.run(fs.readFileSync(path.join(publicDir, 'html-utils.js'), 'utf8'), { filename: path.join(publicDir, 'html-utils.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'practice-stats.js'), 'utf8'), { filename: path.join(publicDir, 'practice-stats.js') });
+  b.run(fs.readFileSync(path.join(publicDir, 'speech-metrics.js'), 'utf8'), { filename: path.join(publicDir, 'speech-metrics.js') });
   b.run(fs.readFileSync(path.join(publicDir, 'review-cards.js'), 'utf8'), { filename: path.join(publicDir, 'review-cards.js') });
   b.context.ReviewCardPresentation = require('../../public/review-card-presentation.js');
   b.context.PracticeDisplay = require('../../public/practice-display.js');

@@ -195,6 +195,7 @@
         <div class="transcript-wrap">
           <label for="transcript">你的回答 <span>可直接修改逐字稿</span></label>
           <textarea id="transcript" rows="7" placeholder="錄音後逐字稿會出現在這裡，也可以直接輸入你的回答⋯"></textarea>
+          <p id="speechMetricsWarning" class="field-hint" data-i18n="speechMetrics.warning"></p>
           <div class="textarea-footer"><span id="charCount">0 字</span><button type="button" class="secondary" id="clearAnswerButton" disabled></button><button class="secondary" id="analyzeButton">分析我的回答 ✦</button></div>
         </div>
       </section>
@@ -275,6 +276,12 @@
       <section class="trend-summary" id="trendSummary"></section>
       <section class="trend-chart-card"><div class="trend-chart-head"><div><p class="eyebrow">OVERALL SCORE</p><h2>整體表現趨勢</h2></div><div class="trend-legend"><span><i class="legend-overall"></i>整體分數</span><span><i class="legend-average"></i>平均分數</span></div></div><div id="scoreTrendChart" class="trend-chart" role="img" aria-label="練習整體分數趨勢圖"></div></section>
       <section class="trend-chart-card metric-trend-card"><div class="trend-chart-head"><div><p class="eyebrow">SKILL BREAKDOWN</p><h2>能力分項變化</h2></div><div class="trend-legend"><span><i class="legend-structure"></i>結構清晰</span><span><i class="legend-detail"></i>內容具體</span><span><i class="legend-fluency"></i>表達流暢</span></div></div><div id="metricTrendChart" class="trend-chart" role="img" aria-label="練習能力分項趨勢圖"></div></section>
+      <section class="trend-chart-card speech-trend-card">
+        <div class="trend-chart-head"><h2 id="speechTrendTitle"></h2>
+          <div class="trend-legend"><span><i class="legend-fillers"></i><b id="speechFillersLabel"></b></span>
+            <span><i class="legend-speech-rate"></i><b id="speechRateLabel"></b></span></div>
+        </div><div id="speechTrendChart" class="trend-chart" role="img"></div>
+      </section>
     </main>
 
     <footer><span>每天開口一點點，就會更靠近理想中的表達。</span><span id="storageModeFooter">資料只保存在你的瀏覽器</span></footer>
@@ -411,6 +418,7 @@
   <script src="builtin-coach.js" defer></script>
   <script src="speech-utils.js" defer></script>
   <script src="speech-controller.js" defer></script>
+  <script src="speech-metrics.js" defer></script>
   <script src="practice-stats.js" defer></script>
   <script src="practice-stats-ui.js" defer></script>
   <script src="practice-report.js" defer></script>

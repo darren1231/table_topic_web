@@ -10,6 +10,12 @@ test('pure prompt builders select response language and include the practice con
   assert.match(CoachSystem.buildPolishPrompt('原始 transcript'), /原始 transcript/);
 });
 
+test('transcript polishing is instructed to retain audible filler words and repetitions', () => {
+  const prompt = CoachSystem.buildPolishPrompt('um, I think so');
+  assert.match(prompt, /Preserve every audible filler/);
+  assert.match(prompt, /do not remove spoken repetitions/);
+});
+
 test('language drift detects dropped Chinese or English while allowing balanced output', () => {
   assert.equal(CoachSystem.detectLanguageDrift('中文測試語句 Chinese words', 'Only English wording'), true);
   assert.equal(CoachSystem.detectLanguageDrift('A sufficiently long English transcript', '短句'), true);

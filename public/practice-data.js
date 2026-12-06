@@ -111,10 +111,25 @@
       && optionalList(value, 'improvements', item => isRecord(item) && strings(item, ['title', 'detail']))
       && optionalList(value, 'scoreDetails', item => isRecord(item) && strings(item, ['name', 'beforeNote', 'afterNote']) && numbers(item, ['before', 'after']));
   }
+  function speechMetrics(value) {
+    if (!isRecord(value) || !Number.isInteger(value.fillerTotal) || value.fillerTotal < 0
+      || !isRecord(value.fillers) || !['browser', 'api', 'typed'].includes(value.source)
+      || !['characters-per-minute', 'words-per-minute'].includes(value.rateUnit)) return false;
+    const counts = Object.values(value.fillers);
+    if (!counts.every(count => Number.isInteger(count) && count >= 0)
+      || counts.reduce((sum, count) => sum + count, 0) !== value.fillerTotal) return false;
+    if (value.durationSeconds !== null && (!Number.isFinite(value.durationSeconds)
+      || value.durationSeconds < 0)) return false;
+    if (value.rate !== null && (!Number.isFinite(value.rate) || value.rate < 0)) return false;
+    if (value.source === 'typed') return value.durationSeconds === null && value.rate === null;
+    if (value.durationSeconds === null) return false;
+    return value.durationSeconds >= 10 || value.rate === null;
+  }
   function historyEntry(entry) {
     return isRecord(entry) && strings(entry, ['id', 'date', 'topic', 'title', 'question', 'answer', 'language', 'mode'])
       && (entry.date === undefined || day(entry.date)) && dates(entry, ['completedAt']) && numbers(entry, ['score'])
-      && (entry.metrics === undefined || coachResult(entry.metrics));
+      && (entry.metrics === undefined || coachResult(entry.metrics))
+      && (entry.speechMetrics === undefined || speechMetrics(entry.speechMetrics));
   }
   function reviewCard(card) {
     if (!isRecord(card) || !strings(card, ['id', 'before', 'after', 'language', 'topic', 'question', 'label', 'sourceType',

@@ -108,3 +108,8 @@
 .translation-result-note { color: var(--muted); font-size: 14px; }
 .translation-save-error { color: var(--danger, #a33); }
 @media(max-width:760px) { .translation-results { grid-template-columns: 1fr; } }
+/* Speech metric trends use distinct colors from score and skill series. */
+.trend-legend .legend-fillers{background:#277056}.trend-legend .legend-speech-rate{background:#d27b52}
+.series-fillers polyline,.series-fillers circle{stroke:#277056;fill:#277056}
+.series-speech-rate polyline,.series-speech-rate circle{stroke:#d27b52;fill:#d27b52}
+.trend-empty-message{padding:36px 12px;color:var(--muted);text-align:center}

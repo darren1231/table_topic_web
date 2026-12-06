@@ -28,6 +28,15 @@ test('all four guide catalogs have matching complete sections and FAQ entries', 
   }
 });
 
+test('guide explains filler counts and speaking rate in all four languages', () => {
+  for (const messages of Object.values(catalogs)) {
+    assert.ok(messages['guide.section15.title']);
+    assert.ok(messages['guide.section15.item1']);
+    assert.ok(messages['guide.section12.question13']);
+    assert.ok(messages['guide.section12.answer13']);
+  }
+});
+
 test('every English Japanese and Arabic guide message is translated from Chinese', () => {
   for (const locale of ['en-US', 'ja-JP', 'ar']) {
     for (const key of guideKeys(catalogs['zh-TW'])) {

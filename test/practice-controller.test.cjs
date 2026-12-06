@@ -54,3 +54,13 @@ test('history entry captures analysis fields without mutating its result', () =>
   assert.equal(entry.metrics._historyId, 'practice-1');
   assert.equal(result._historyId, undefined);
 });
+
+test('history entry stores optional speech metrics beside coach analysis', () => {
+  const speechMetrics = { fillerTotal: 2, fillers: { um: 2 }, rate: 120,
+    rateUnit: 'words-per-minute', durationSeconds: 30, source: 'api' };
+  const entry = createHistoryEntry({ id: 'speech-1', date: '2026-11-10',
+    completedAt: '2026-11-10T12:00:00.000Z', mode: 'question', language: 'en-US',
+    title: '', topic: 'Talk', question: 'Why?', answer: 'A longer answer here',
+    result: { overall: 80 }, speechMetrics });
+  assert.deepEqual(entry.speechMetrics, speechMetrics);
+});

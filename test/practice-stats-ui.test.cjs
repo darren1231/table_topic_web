@@ -23,7 +23,8 @@ function element(id = '') {
 function setup() {
   const ids = ['prevMonthButton','nextMonthButton','calendarLanguageFilter','calendarGrid',
     'calendarStats','calendarMonthLabel','dayDetailPanel','dayDetailTitle','dayDetailContent',
-    'trendPeriod','trendLanguageFilter','trendSummary','scoreTrendChart','metricTrendChart'];
+    'trendPeriod','trendLanguageFilter','trendSummary','scoreTrendChart','metricTrendChart',
+    'speechTrendChart','speechTrendTitle','speechFillersLabel','speechRateLabel'];
   const nodes = Object.fromEntries(ids.map(id => [id, element(id)]));
   nodes.calendarLanguageFilter.buttons = ['all','zh-TW','en-US','ja-JP','ar'].map(language => {
     const button = element(); button.dataset = { language }; return button;
@@ -70,6 +71,17 @@ test('trend language and period controls update the selected entries', () => {
   f.nodes.trendPeriod.onchange({ target: f.nodes.trendPeriod });
   assert.deepEqual(f.controller.getTrendEntries().map(entry => entry.id), ['new-en']);
   assert.match(f.nodes.scoreTrendChart.innerHTML, /80/);
+});
+
+test('speech trends chart recorded filler rate and speaking rate', () => {
+  const f = setup();
+  f.history[0].speechMetrics = { fillerTotal: 2, durationSeconds: 30, rate: 120,
+    rateUnit: 'characters-per-minute' };
+  f.controller.renderScoreTrends();
+  assert.match(f.nodes.speechTrendChart.innerHTML, /series-fillers/);
+  assert.match(f.nodes.speechTrendChart.innerHTML, /series-speech-rate/);
+  assert.match(f.nodes.speechTrendChart.innerHTML, />120</);
+  assert.equal(f.nodes.speechTrendTitle.textContent, 'speechMetrics.trendTitle');
 });
 
 test('initialize is idempotent and dispose removes calendar handlers', () => {

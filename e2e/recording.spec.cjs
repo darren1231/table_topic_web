@@ -17,6 +17,10 @@ function transcription(text, spent = 0.01) {
   return { text, usage: { audioSeconds: 2, inputTokens: 0, outputTokens: 0 }, cost: 0.01,
     balance: { spent, credit: 1, balance: 1 - spent, exhausted: false } };
 }
+function aiResponse(value, spent = 0.1) {
+  return { text: JSON.stringify(value), usage: { inputTokens: 100, outputTokens: 50 }, cost: 0.05,
+    balance: { spent, credit: 1, balance: 1 - spent, exhausted: false } };
+}
 
 async function visibility(page, state) {
   // Browser lifecycle boundary only: real MediaRecorder, streams, app listeners
@@ -47,6 +51,52 @@ test('real recorded audio is uploaded on pause and its transcript appears in the
   await expect(page.locator('#resumeRecordButton')).toBeEnabled();
   expect(sandbox.calls.filter(call => call.path === '/api/ai/transcribe')).toHaveLength(1);
   expect(sandbox.calls.filter(call => call.path === '/api/ai/respond')).toHaveLength(0);
+});
+
+test('mocked transcription metrics appear in the report, history and trend chart', async ({
+  signedInPage: page, sandbox
+}, testInfo) => {
+  await recordingWorkspace(page);
+  await page.locator('#manuscriptTitleInput').fill('Community garden');
+  sandbox.handleApi('transcribe', () => ({ body: transcription(
+    'Um, um, our garden brings neighbors together.', 0.02), status: 200 }));
+  sandbox.handleApi('respond', () => ({ status: 200, body: aiResponse({
+    overall: 85, structure: 86, detail: 84, fluency: 85,
+    strength: 'Clear example', improve: 'Add a closing', summary: 'A clear speech.',
+    rewritten: 'Our garden connects neighbors.', improvements: [], comparisons: [],
+    scoreDetails: []
+  }, 0.1) }));
+  await page.evaluate(() => {
+    const nativeSet = window.setInterval.bind(window), nativeClear = window.clearInterval.bind(window);
+    window.__speechTicks = [];
+    window.setInterval = (callback, delay, ...args) => {
+      if (delay === 1000) { window.__speechTicks.push(callback); return -1; }
+      return nativeSet(callback, delay, ...args);
+    };
+    window.clearInterval = id => { if (id !== -1) nativeClear(id); };
+  });
+  await page.locator('#resumeRecordButton').click();
+  await expect(page.locator('#recordVisual')).toHaveClass(/recording/);
+  await page.evaluate(() => window.__speechTicks[0] && Array.from({ length: 11 }, window.__speechTicks[0]));
+  await page.locator('#pauseRecordButton').click();
+  await expect(page.locator('#transcript')).toHaveValue('Um, um, our garden brings neighbors together.');
+  await page.locator('#analyzeButton').click();
+  await expect(page.locator('#coachReport .speech-metrics')).toContainText('Filler count: 2');
+  await expect(page.locator('#coachReport .speech-metrics')).toContainText('um: 2');
+  await expect(page.locator('#coachReport .speech-metrics')).toContainText('words/min');
+  expect(sandbox.calls.filter(call => call.path === '/api/ai/transcribe')).toHaveLength(1);
+  expect(sandbox.calls.filter(call => call.path === '/api/ai/respond')).toHaveLength(1);
+  await page.locator('#toast').evaluate(element => element.classList.remove('show'));
+  await page.screenshot({ path: testInfo.outputPath('speech-metrics-report.png'), fullPage: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#scoreTrendsButton').click();
+  await expect(page.locator('#speechTrendChart .series-fillers')).toBeVisible();
+  await expect(page.locator('#speechTrendChart .series-speech-rate')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('speech-metrics-trends.png'), fullPage: true });
+  await page.goto('/#practice');
+  await expect(page.locator('#historyList .history-item')).toHaveCount(1);
+  await page.locator('#historyList .history-item').click();
+  await expect(page.locator('#historyCoachReport .speech-metrics')).toContainText('um: 2');
 });
 
 test('background interruption retains audio until explicit resume and appends two segments in order', async ({ signedInPage: page, sandbox }) => {

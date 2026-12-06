@@ -2,7 +2,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.PracticeStatsUI = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  function createPracticeStatsController({ document, stats, getHistory, getLocale, ui,
+  function createPracticeStatsController({ document, stats, getHistory, getLocale, ui, t = key => key,
     escapeHtml, finiteNumber, calculateStreaks, localDateKey, safeDataId, now = () => new Date(),
     openHistory, startPractice }) {
     let calendarMonth = new Date(now().getFullYear(), now().getMonth(), 1);
@@ -99,6 +99,11 @@
     }
     function renderScoreTrends() {
       const entries = getTrendEntries(), chart = $('#scoreTrendChart'), metricChart = $('#metricTrendChart');
+      const speechChart = $('#speechTrendChart');
+      $('#speechTrendTitle').textContent = t('speechMetrics.trendTitle');
+      $('#speechFillersLabel').textContent = t('speechMetrics.fillersPerMinute');
+      $('#speechRateLabel').textContent = t('speechMetrics.speechRate');
+      speechChart.setAttribute('aria-label', t('speechMetrics.trendTitle'));
       startButtons.forEach(button => { button.onclick = null; });
       startButtons = [];
       if (!entries.length) {
@@ -110,6 +115,7 @@
           `type="button" data-start-practice>${ui('開始第一次練習','Start practicing')}</button></div>`;
         chart.innerHTML = empty;
         metricChart.innerHTML = empty;
+        speechChart.innerHTML = `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
         startButtons = [...document.querySelectorAll('[data-start-practice]')];
         startButtons.forEach(button => { button.onclick = () => startPractice('question'); });
         return;
@@ -136,6 +142,19 @@
         { label: ui('表達流暢','Fluency'), className: 'series-fluency',
           value: entry => entry.metrics?.fluency ?? entry.score }
       ]);
+      const speechEntries = entries.filter(entry => Number.isFinite(entry.speechMetrics?.durationSeconds)
+        && entry.speechMetrics.durationSeconds > 0);
+      const speechValues = speechEntries.flatMap(entry => [
+        entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds,
+        entry.speechMetrics.rate
+      ]).filter(Number.isFinite);
+      const speechMax = Math.max(10, Math.ceil(Math.max(0, ...speechValues) / 10) * 10);
+      speechChart.innerHTML = speechEntries.length ? stats.trendSvg(speechEntries, [
+        { label: ui('瘚蝭','Fillers / min'), className: 'series-fillers',
+          value: entry => entry.speechMetrics.fillerTotal * 60 / entry.speechMetrics.durationSeconds },
+        { label: ui('隤芣?蝯?','Speaking rate'), className: 'series-speech-rate',
+          value: entry => entry.speechMetrics.rate }
+      ], { maxValue: speechMax }) : `<p class="trend-empty-message">${escapeHtml(t('speechMetrics.noRecordedData'))}</p>`;
       chart.setAttribute('aria-label', ui(`最近 ${entries.length} 次練習，最新 ${latest} 分，平均 ${average} 分`,
         `Last ${entries.length} practices: latest ${latest}, average ${average}`));
     }

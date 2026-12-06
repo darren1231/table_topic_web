@@ -110,7 +110,7 @@ const reviewController = ReviewUI.createReviewController({ document,
   safeClass, safeDataId });
 const practiceStatsController = PracticeStatsUI.createPracticeStatsController({ document,
   stats: PracticeStats, getHistory: () => practiceRepository.getReadOnlySnapshot().history,
-  getLocale: () => state.language, ui, escapeHtml, finiteNumber,
+  getLocale: () => state.language, ui, t, escapeHtml, finiteNumber,
   calculateStreaks: history => PracticeStats.calculateStreaks(history),
   localDateKey, safeDataId, now: () => new Date(Date.now()),
   startPractice: mode => startPracticeFlow(mode),
@@ -239,7 +239,7 @@ const recordingController = RecordingController.createRecordingController({
   recorderOptions: type => SystemAI.recorderOptions(type),
   wakeLock: { acquire: () => WakeLock.acquire(), release: () => WakeLock.release() },
   RecordingSession, getMode: activeTranscriptionMode, getProject: getActiveProject,
-  transcribe: transcribeAudioBlobV2,
+  transcribe: transcribeAudioBlobWithRaw,
   onTranscript: (text, { append = false } = {}) => {
     const previous = $('#transcript').value.trim();
     $('#transcript').value = append && previous ? previous + '\n' + text : text;
@@ -285,6 +285,15 @@ coachController = CoachSystem.createCoachSystem({
   extractJson: text => CoachParsing.extractJson(text), normalizeCoachResult,
   ui, toast
 });
+function getSpeechMetricLabels() {
+  return { title: t('speechMetrics.title'), fillerTotal: t('speechMetrics.fillerTotal'),
+    fillerDetails: t('speechMetrics.fillerDetails'), rate: t('speechMetrics.rate'),
+    comparedFewer: t('speechMetrics.comparedFewer'), comparedMore: t('speechMetrics.comparedMore'),
+    sameAsAverage: t('speechMetrics.sameAsAverage'), average: t('speechMetrics.average'),
+    charactersPerMinute: t('speechMetrics.charactersPerMinute'),
+    wordsPerMinute: t('speechMetrics.wordsPerMinute') };
+}
+
 practiceController = PracticeController.createPracticeController({
   document,
   coach: {
@@ -301,11 +310,14 @@ practiceController = PracticeController.createPracticeController({
     addHistory: entry => practiceRepository.addHistory(entry),
     addReviewCard: card => practiceRepository.addReviewCard(card)
   },
-  renderReportHtml: (result, addedIds) => PracticeReport.renderCoachReportHtml(result, {
-    addedIds, labels: PracticeReport.labels(ui, state.language), escapeHtml, finiteNumber, parseScore
+  speechMetrics: SpeechMetrics,
+  renderReportHtml: (result, addedIds, speechInfo) => PracticeReport.renderCoachReportHtml(result, {
+    addedIds, speechInfo, labels: PracticeReport.labels(ui, state.language),
+    speechLabels: getSpeechMetricLabels(), escapeHtml, finiteNumber, parseScore
   }),
   renderHistoryHtml: entry => PracticeReport.renderHistoryDetailHtml(entry, {
-    labels: PracticeReport.labels(ui, state.language), escapeHtml, finiteNumber
+    labels: PracticeReport.labels(ui, state.language), speechLabels: getSpeechMetricLabels(),
+    escapeHtml, finiteNumber
   }),
   renderLegacyFeedbackHtml: metrics => PracticeReport.renderLegacyFeedbackHtml(metrics, {
     labels: PracticeReport.labels(ui, state.language), escapeHtml
@@ -526,7 +538,7 @@ async function transcribeWithSystem(blob, project) {
   if (SystemAI.isAudioTooLarge(blob.size)) {
     toast(t('systemAi.audioTooLarge'));
     $('#recordStatus').textContent = t('systemAi.audioTooLarge');
-    return '';
+    return { text: '', rawText: '' };
   }
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
@@ -537,16 +549,17 @@ async function transcribeWithSystem(blob, project) {
       file: blob, prompt: t('systemAi.transcriptionPrompt')
     }, owner);
     recordSystemUsage(project, data, 'transcription', startedAt, owner);
-    let text = data.text;
+    const rawText = data.text;
+    let text = rawText;
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
     setTranscriptionApiStatus(t('systemAi.transcriptionDone'), 'success');
-    return text;
+    return { text, rawText };
   } catch (error) {
     handleSystemApiError(error);
     $('#recordStatus').textContent = t(error.messageKey || 'systemAi.serviceError');
     setTranscriptionApiStatus(t(error.messageKey || 'systemAi.serviceError'), 'error');
-    return '';
+    return { text: '', rawText: '' };
   }
 }
 
@@ -695,6 +708,9 @@ function updateCharCount() {
 async function transcribeAudioBlobV2(blob, project) {
   return byokController.transcribeAudioBlobV2(blob, project, transcribeWithSystem);
 }
+async function transcribeAudioBlobWithRaw(blob, project) {
+  return byokController.transcribeAudioBlobWithRaw(blob, project, transcribeWithSystem);
+}
 function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
 function hasPendingAuthCallback(){
   const hash=new URLSearchParams(location.hash.replace(/^#/,''));
@@ -725,8 +741,8 @@ function renderGuide(){
   for(const [id,key] of [['guideEntryTitle','title'],['guideEntryHint','entryHint'],['guideTitle','title'],['guideSubtitle','subtitle'],['guideTocTitle','contents'],['guideBackTop','home'],['guideBackBottom','home'],['guideStart','start']])$(`#${id}`).textContent=t(`guide.${key}`);
   $('#guideEntry').setAttribute('aria-label',t('guide.title'));
   const contents=$('#guideToc'),sections=$('#guideSections');contents.replaceChildren();sections.replaceChildren();
-  const lengths=[5,3,4,3,6,5,4,3,5,3,3,0,6,4];
-  for(let number=1;number<=14;number++){
+  const lengths=[5,3,4,3,6,5,4,3,5,3,3,0,6,4,4];
+  for(let number=1;number<=15;number++){
     const prefix=`guide.section${number}`,section=document.createElement('section');section.id=`guide-section-${number}`;section.className='topic-panel guide-section';
     const heading=text('h2',`${prefix}.title`);heading.textContent=`${number}. ${heading.textContent}`;section.append(heading);
     const item=document.createElement('li'),button=text('button',`${prefix}.title`);button.type='button';button.className='text-button';button.textContent=`${number}. ${button.textContent}`;button.onclick=()=>section.scrollIntoView({behavior:'smooth',block:'start'});item.append(button);contents.append(item);
@@ -734,7 +750,7 @@ function renderGuide(){
     if(number===5){section.append(text('p',`${prefix}.intro`));list(1,2);section.append(text('p',`${prefix}.tips`));list(3,6);}
     else if(number===12){
       const questions=document.createElement('dl');
-      for(let i=1;i<=12;i++)questions.append(text('dt',`${prefix}.question${i}`),text('dd',`${prefix}.answer${i}`));
+      for(let i=1;i<=13;i++)questions.append(text('dt',`${prefix}.question${i}`),text('dd',`${prefix}.answer${i}`));
       section.append(questions);
     }
     else list(1,lengths[number-1],number===2?'ol':'ul');

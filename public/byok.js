@@ -422,8 +422,11 @@
           button.textContent = ui('測試連線', 'Test connection');
         });
     }
-    async function transcribeAudioBlobV2(blob, project, systemTranscribe) {
-      if (!enabled || project.provider === 'system') return systemTranscribe(blob, project);
+    async function transcribeAudioBlobWithRaw(blob, project, systemTranscribe) {
+      if (!enabled || project.provider === 'system') {
+        const result = await systemTranscribe(blob, project);
+        return typeof result === 'string' ? { text: result, rawText: result } : result;
+      }
       setTranscriptionApiStatus(ui(`正在呼叫 Audio API：${project.transcriptionModel}`,
         `Calling Audio API: ${project.transcriptionModel}`), 'calling');
       $('#recordStatus').textContent = ui('第一階段：Audio-to-Text 進行中',
@@ -436,7 +439,8 @@
         form.append('file', blob, `recording.${ext}`);
         form.append('model', project.transcriptionModel);
         form.append('prompt', [
-          'Use natural punctuation and preserve all spoken content.',
+          'Use natural punctuation and preserve all spoken content, audible fillers, hesitations, and repetitions verbatim.',
+          'Do not omit or clean up spoken words.',
           'Automatically detect each spoken language. Never translate.',
           'Keep Chinese as Chinese, English as English, and preserve mixed Chinese-English sentences.'
         ].join(' '));
@@ -466,7 +470,7 @@
           `✓ Audio API called successfully · ${project.transcriptionModel} · ${time}`), 'success');
         $('#recordStatus').textContent = ui('智慧轉錄完成，可繼續錄製',
           'Smart transcription complete. You can continue recording.');
-        return finalText;
+        return { text: finalText, rawText };
       } catch (error) {
         setTranscriptionApiStatus(`${ui('Audio API 調用失敗', 'Audio API call failed')}: ${error.message}`, 'error');
         toast(`${ui('Audio-to-Text 失敗', 'Audio-to-Text failed')}: ${error.message}`);
@@ -482,10 +486,15 @@
       if (selected === 'system' && creditExhausted) selected = 'builtin';
       return enabled && current?.provider === selected ? current : getManagedProject(selected);
     }
+    async function transcribeAudioBlobV2(blob, project, systemTranscribe) {
+      const result = await transcribeAudioBlobWithRaw(blob, project, systemTranscribe);
+      return result?.text;
+    }
     return { initialize, initializeSettings, getActiveProject: getProjectForProvider,
       callAgent, recordApiUsage, renderApiUsageDashboard, renderProjectSettings,
       syncTranscriptionQuickPicker, providerDefaults, applySelectedModelPricing,
-      changeTranscriptionMode, refreshManagedSettings, transcribeAudioBlobV2 };
+      changeTranscriptionMode, refreshManagedSettings, transcribeAudioBlobV2,
+      transcribeAudioBlobWithRaw };
   }
 
   return { create };

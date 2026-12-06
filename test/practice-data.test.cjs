@@ -253,6 +253,34 @@ test('legacy and translation backups survive export, import and normalization wi
   assert.equal(restored.payload.data.aiSettings.activeId, 'imported');
 });
 
+test('speech metrics are optional for old history and survive backup round trips', () => {
+  const speechMetrics = { fillerTotal: 2, fillers: { um: 2 }, rate: 120,
+    rateUnit: 'words-per-minute', durationSeconds: 30, source: 'api' };
+  const payload = importPayload({ history: [
+    { id: 'old', date: '2026-11-10', answer: 'old answer' },
+    { id: 'new', date: '2026-11-11', answer: 'new answer', speechMetrics },
+  ] });
+  const parsed = api().parseBackup(JSON.stringify(payload));
+  assert.ok(parsed);
+  assert.equal(parsed.payload.data.practice.history[0].speechMetrics, undefined);
+  assert.deepEqual(parsed.payload.data.practice.history[1].speechMetrics, speechMetrics);
+  assert.deepEqual(api().parseBackup(JSON.stringify(api().buildBackup(
+    parsed.payload.data.practice, payload.data.aiSettings, payload.data.language))).payload.data.practice.history[1].speechMetrics,
+  speechMetrics);
+  for (const invalid of [
+    { ...speechMetrics, fillerTotal: -1 },
+    { ...speechMetrics, fillers: { um: 'two' } },
+    { ...speechMetrics, rateUnit: 'words' },
+    { ...speechMetrics, source: 'unknown' },
+    { ...speechMetrics, source: undefined },
+    { ...speechMetrics, rateUnit: undefined },
+    { ...speechMetrics, durationSeconds: '30' },
+  ]) {
+    const broken = importPayload({ history: [{ date: '2026-11-10', speechMetrics: invalid }] });
+    assert.equal(api().parseBackup(JSON.stringify(broken)), null);
+  }
+});
+
 test('normalization fills missing history dates and never backfills grammar onto translation cards', () => {
   const data = { history: [{ id: 'source', metrics: { comparisons: [
     { before: '原句', grammarIssue: 'Not translation guidance' },
