@@ -62,7 +62,7 @@ function applyUiLanguage() {
   I18n.setLocale(state.language);
   I18n.apply();
   updateCharCount();
-  recordingController?.render();
+  recordingController?.renderLanguage();
   systemAiUiController?.render();
   feedbackController?.render();
   translateController?.refresh();

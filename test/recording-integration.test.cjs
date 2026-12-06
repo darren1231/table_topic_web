@@ -234,7 +234,8 @@ test('recording scripts load before app and interruption messages exist intact i
     const messages = JSON.parse(fs.readFileSync(path.join(publicDir, `locales/${locale}.json`), 'utf8')).messages;
     assert.ok(messages['recording.interrupted'].includes('{time}'));
     for (const key of ['recording.interrupted', 'recording.startButton', 'recording.resumeButton',
-      'recording.inProgressButton', 'recording.startFailed', 'recording.pausedStatus',
+      'recording.inProgressButton', 'recording.initialStatus', 'recording.apiRecording',
+      'recording.listening', 'recording.reconnecting', 'recording.startFailed', 'recording.pausedStatus',
       'recording.pausedHint', 'recording.resumeHint', 'recording.cleared', 'recording.finish',
       'wakeLock.active', 'wakeLock.unavailable']) assert.ok(!messages[key].includes('??'));
     assert.ok(messages['recording.startFailed'].includes(messages['recording.startButton']), locale);
