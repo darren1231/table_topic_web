@@ -23,6 +23,7 @@
   let remoteChecked = false;
   let reloadPending = false;
   let dataRevision = 0, importing = false, restoredOwner = null;
+  let pendingRemoteRestore = null;
   let pendingOwner = null, importPending = false;
   let repository;
   let repositoryAttached;
@@ -40,6 +41,7 @@
   function beginImport() {
     const previous = { raw: localStorage.getItem(IMPORT_PENDING_KEY), pending: importPending, owner: pendingOwner };
     dataRevision++; importing = true;
+    pendingRemoteRestore = null;
     clearTimeout(timer); syncAgain = null;
     if (restoredOwner === session?.user?.id) remoteChecked = true;
     return {
@@ -62,6 +64,7 @@
       remoteChecked = false;
       reloadPending = false;
       lastRemoteUpdatedAt = '';
+      pendingRemoteRestore = null;
       clearTimeout(timer);
       syncAgain = null;
     }
@@ -143,13 +146,13 @@
     const revision = dataRevision, owner = session?.user?.id;
     setStatus(t('cloud.syncing'));
     const updatedAt = new Date().toISOString();
-    let error = null;
+    let error = null, data = null;
     try {
-      ({ error } = await client.from('user_data').upsert({
+      ({ data, error } = await client.from('user_data').upsert({
         user_id: session.user.id,
         payload: JSON.parse(JSON.stringify(payload)),
         updated_at: updatedAt
-      }, { onConflict: 'user_id' }));
+      }, { onConflict: 'user_id' }).select('updated_at').maybeSingle());
     } catch (caughtError) {
       error = caughtError;
     } finally {
@@ -158,7 +161,8 @@
     if (revision !== dataRevision || owner !== session?.user?.id) return false;
     if (error) setStatus(t('cloud.syncFailed', { error: error.message }), 'error');
     else {
-      lastRemoteUpdatedAt = updatedAt;
+      lastRemoteUpdatedAt = data?.updated_at || '';
+      pendingRemoteRestore = null;
       setStatus(t('cloud.synced', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), 'success');
       if (imported && JSON.stringify(payload) === JSON.stringify(readLocalPayload())) {
         localStorage.removeItem(IMPORT_PENDING_KEY);
@@ -193,58 +197,111 @@
     return succeeded;
   }
 
+  async function applyRemotePayload(payload, updatedAt, owner, revision, reload) {
+    await repositoryReady;
+    if (revision !== dataRevision || owner !== session?.user?.id || importing) return null;
+    try { repository.restoreRemote(payload); }
+    catch (error) {
+      lastRemoteUpdatedAt = updatedAt;
+      pendingRemoteRestore = { owner, revision, updatedAt, payload: JSON.parse(JSON.stringify(payload)) };
+      setStatus(t('cloud.syncFailed', { error: error.message }), 'error');
+      return null;
+    }
+    pendingRemoteRestore = null;
+    lastRemoteUpdatedAt = updatedAt;
+    remoteChecked = true;
+    restoredOwner = owner;
+    if (reload) {
+      reloadPending = true;
+      sessionStorage.setItem(APPLIED_REMOTE_KEY, remoteSignature(updatedAt, JSON.stringify(payload)));
+      sessionStorage.setItem('tableTopicsCloudNotice', t('cloud.loadedLatest'));
+      location.reload();
+    }
+    return true;
+  }
+
   async function pullRemote({ reload = true, apply = true } = {}) {
     if (!cloudEnabled()) return false;
     if (importing || importPending && apply) return null;
     remoteChecked = false;
     const owner = session?.user?.id;
     const revision = dataRevision;
-    const { data, error } = await client.from('user_data').select('payload, updated_at').eq('user_id', session.user.id).maybeSingle();
+    const { data, error } = await client.from('user_data').select('updated_at').eq('user_id', session.user.id).maybeSingle();
     if (owner !== session?.user?.id || !cloudEnabled() || revision !== dataRevision || importing) return null;
     if (error) {
       setStatus(t('cloud.readFailed', { error: error.message }), 'error');
       return null;
     }
-    if (!data || data.payload && !Array.isArray(data.payload) && typeof data.payload === 'object' && !Object.keys(data.payload).length) {
+    if (!data) {
       remoteChecked = true;
       restoredOwner = owner;
       return false;
     }
-    if (!apply) { remoteChecked = true; restoredOwner = owner; return true; }
-    if (!PracticeData.validatePractice(data.payload)) {
+    const updatedAt = data.updated_at || '';
+    const unchanged = Boolean(updatedAt && updatedAt === lastRemoteUpdatedAt);
+    if (unchanged) {
+      if (apply && invalidRemote) return null;
+      if (apply && pendingRemoteRestore?.owner === owner
+        && pendingRemoteRestore.revision === revision && pendingRemoteRestore.updatedAt === updatedAt) {
+        return applyRemotePayload(pendingRemoteRestore.payload, updatedAt, owner, revision, reload);
+      }
+      remoteChecked = true;
+      restoredOwner = owner;
+      return true;
+    }
+    if (!apply) {
+      lastRemoteUpdatedAt = updatedAt;
+      remoteChecked = true;
+      restoredOwner = owner;
+      return true;
+    }
+    const remoteResult = await client.from('user_data').select('payload, updated_at')
+      .eq('user_id', session.user.id).maybeSingle();
+    if (owner !== session?.user?.id || !cloudEnabled() || revision !== dataRevision || importing) return null;
+    if (remoteResult.error) {
+      setStatus(t('cloud.readFailed', { error: remoteResult.error.message }), 'error');
+      return null;
+    }
+    const remoteData = remoteResult.data;
+    if (!remoteData || remoteData.payload && !Array.isArray(remoteData.payload)
+      && typeof remoteData.payload === 'object' && !Object.keys(remoteData.payload).length) {
+      lastRemoteUpdatedAt = updatedAt;
+      remoteChecked = true;
+      restoredOwner = owner;
+      return false;
+    }
+    if (!PracticeData.validatePractice(remoteData.payload)) {
       invalidRemote = true;
+      lastRemoteUpdatedAt = updatedAt || remoteData.updated_at || '';
       setStatus(t('cloud.invalidPayload'), 'error');
       return null;
     }
     invalidRemote = false;
-    remoteChecked = true;
-    restoredOwner = owner;
-    if (data.updated_at && lastRemoteUpdatedAt && data.updated_at <= lastRemoteUpdatedAt) return true;
-    lastRemoteUpdatedAt = data.updated_at || lastRemoteUpdatedAt;
-    const remote = JSON.stringify(data.payload);
+    const appliedTimestamp = remoteData.updated_at || updatedAt || lastRemoteUpdatedAt;
+    const remote = JSON.stringify(remoteData.payload);
     const local = localStorage.getItem(DATA_KEY);
+    if (remote === local) {
+      lastRemoteUpdatedAt = appliedTimestamp;
+      remoteChecked = true;
+      restoredOwner = owner;
+      return true;
+    }
     if (remote !== local) {
       // app.js migrates older payloads during startup. Previously that made the
       // freshly loaded local value differ from the still-unmigrated cloud value,
       // so every auth/visibility refresh caused another location.reload(). This
       // is especially disruptive on mobile, where visibility changes are common.
-      const signature = remoteSignature(data.updated_at, remote);
+      const signature = remoteSignature(appliedTimestamp, remote);
       const alreadyApplied = sessionStorage.getItem(APPLIED_REMOTE_KEY) === signature;
       if (alreadyApplied && !hadInvalidLocal) {
+        lastRemoteUpdatedAt = appliedTimestamp;
+        remoteChecked = true;
+        restoredOwner = owner;
         sessionStorage.removeItem(APPLIED_REMOTE_KEY);
         await push(readLocalPayload());
         return true;
       }
-      await repositoryReady;
-      if (revision !== dataRevision || owner !== session?.user?.id || importing) return null;
-      try { repository.restoreRemote(data.payload); }
-      catch (error) { setStatus(t('cloud.syncFailed', { error: error.message }), 'error'); return null; }
-      if (reload) {
-        reloadPending = true;
-        sessionStorage.setItem(APPLIED_REMOTE_KEY, signature);
-        sessionStorage.setItem('tableTopicsCloudNotice', t('cloud.loadedLatest'));
-        location.reload();
-      }
+      return applyRemotePayload(remoteData.payload, appliedTimestamp, owner, revision, reload);
     }
     return true;
   }
@@ -357,7 +414,7 @@
       if (session && currentMode() === 'cloud') await enableCloud();
       pollTimer = setInterval(() => {
         if (cloudEnabled() && document.visibilityState === 'visible' && !syncing) pullRemote();
-      }, 15000);
+      }, 60000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && cloudEnabled() && !syncing) pullRemote();
       });

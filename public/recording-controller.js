@@ -20,17 +20,30 @@
     let apiCapture = null, apiStarting = null, apiGeneration = 0;
     const apiSegments = new Map(), apiUploadWaiters = new Set(), uploadStates = new Map();
     let transcriptionQueue = Promise.resolve(), captureState = 'idle';
+    let statusKey = 'recording.initialStatus', statusVariables = {};
     let initialized = false, removers = [];
 
     function mode() { return getMode() || 'browser'; }
+    function setStatus(key, variables = {}) {
+      statusKey = key; statusVariables = variables;
+      $('#recordStatus').textContent = t(key, variables);
+    }
+    function renderButtonLabel() {
+      const labelKey = captureState === 'recording' || captureState === 'starting'
+        ? 'recording.inProgressButton'
+        : ['paused', 'interrupted'].includes(captureState)
+          ? 'recording.resumeButton' : 'recording.startButton';
+      $('#resumeRecordLabel').textContent = t(labelKey);
+    }
     function stopStream(stream = mediaStream) {
       stream?.getTracks().forEach(track => track.stop());
       if (stream === mediaStream) mediaStream = null;
     }
     function renderInterrupted() {
-      if (mode() !== 'api' || apiRecordingSession.status !== 'interrupted'
+      if (mode() !== 'api' || captureState !== 'interrupted'
+        || apiRecordingSession.status !== 'interrupted'
         || isRecording || document.visibilityState === 'hidden') return;
-      $('#recordStatus').textContent = t('recording.interrupted', {
+      setStatus('recording.interrupted', {
         time: formatTimer(apiRecordingSession.totalSeconds)
       });
     }
@@ -41,12 +54,17 @@
       $('#recordVisual').classList.toggle('transcribing', isTranscribing);
       $('#resumeRecordButton').disabled = isRecording || Boolean(apiStarting)
         || (isTranscribing && mode() !== 'api');
+      renderButtonLabel();
       $('#pauseRecordButton').disabled = !isRecording;
       $('#restartRecordButton').disabled = isTranscribing && mode() !== 'api';
       $('#stopRecordButton').classList.toggle('hidden', mode() !== 'api'
         || apiRecordingSession.status !== 'interrupted');
       $('#stopRecordButton').textContent = t('recording.finish');
       renderInterrupted();
+    }
+    function renderLanguage() {
+      renderButtonLabel();
+      if (statusKey) $('#recordStatus').textContent = t(statusKey, statusVariables);
     }
     function getStatus() {
       return { isRecording, isPaused, isTranscribing, seconds, capture: captureState,
@@ -138,6 +156,8 @@
         isRecording = false; isPaused = true;
         captureState = action === 'stop' ? 'stopped'
           : action === 'interrupted' ? 'interrupted' : 'paused';
+        setStatus(action === 'interrupted' ? 'recording.interrupted'
+          : 'recording.pausedStatus', { time: formatTimer(apiRecordingSession.totalSeconds) });
         stopTimer(); wakeLock.release();
         if (stopRecorder && capture.recorder.state !== 'inactive') {
           try { capture.recorder.stop(); } catch { finishApiSegment(capture); }
@@ -215,13 +235,13 @@
         }
         recorder.start(500);
         apiRecordingSession = RecordingSession.resume(apiRecordingSession);
-        wakeLock.acquire(); captureState = 'recording';
+        captureState = 'recording';
         return true;
       } catch (error) {
         stopStream(stream);
         if (currentGeneration(ticket.generation)) {
           captureState = ticket.cancelled ? 'interrupted' : 'idle';
-          $('#recordStatus').textContent = t('recording.startFailed');
+          setStatus('recording.startFailed');
           toast(t('recording.startFailed')); wakeLock.release();
         }
         return false;
@@ -249,8 +269,8 @@
       };
       instance.onerror = event => {
         if (event.error === 'aborted') return;
-        if (event.error === 'no-speech') { $('#recordStatus').textContent = ui('正在聽你說話⋯', 'Listening…'); return; }
-        toast(ui('語音辨識暫時中斷，請按「繼續錄製」', 'Speech recognition paused. Tap “Continue recording”.'));
+        if (event.error === 'no-speech') { setStatus('recording.listening'); return; }
+        toast(t('recording.pausedHint'));
         pause();
       };
       instance.onend = () => {
@@ -260,7 +280,7 @@
           onTranscript(browserFinalText, { append: false });
         }
         if (!isRecording) return;
-        $('#recordStatus').textContent = ui('正在保持錄音連線⋯', 'Keeping the recording active…');
+        setStatus('recording.reconnecting');
         clearTimeout(recognitionRestartTimer);
         recognitionRestartTimer = setTimeout(() => {
           if (!isRecording || mode() !== 'browser' || discardAudio) return;
@@ -268,10 +288,10 @@
             const next = speechRecognition();
             if (!next) throw new Error('unsupported');
             recognition = next; next.start();
-            $('#recordStatus').textContent = ui('正在聽你說話⋯', 'Listening…');
+            setStatus('recording.listening');
           } catch {
             pause();
-            toast(ui('錄音已暫停，請再按一次繼續', 'Recording paused. Tap Continue again.'));
+            toast(t('recording.resumeHint'));
           }
         }, 180);
       };
@@ -293,7 +313,10 @@
           toast(ui('這個瀏覽器不支援音訊錄製', 'This browser does not support audio recording'));
           return false;
         }
-        if (!await beginApiSegment(project) || apiRecordingSession.status !== 'recording') return false;
+        wakeLock.acquire();
+        if (!await beginApiSegment(project) || apiRecordingSession.status !== 'recording') {
+          wakeLock.release(); return false;
+        }
       } else {
         browserFinalText = getTranscript();
         recognition = speechRecognition();
@@ -303,14 +326,13 @@
           return false;
         }
         try { recognition.start(); } catch { pause(); return false; }
+        wakeLock.acquire();
         captureState = 'recording';
       }
       const scrollPosition = window.scrollY;
-      isRecording = true; isPaused = false; wakeLock.acquire();
+      isRecording = true; isPaused = false;
       render();
-      $('#recordStatus').textContent = currentMode === 'api'
-        ? ui('正在錄製音訊，暫停後會自動轉錄', 'Recording audio. It will transcribe when paused.')
-        : ui('正在聽你說話⋯', 'Listening…');
+      setStatus(currentMode === 'api' ? 'recording.apiRecording' : 'recording.listening');
       startTimer();
       requestAnimationFrame(() => window.scrollTo({ top: scrollPosition, behavior: 'auto' }));
       return true;
@@ -323,7 +345,7 @@
       stopTimer(); clearTimeout(recognitionRestartTimer); recognitionRestartTimer = null;
       render();
       if (recognition) { try { recognition.stop(); } catch {} }
-      $('#recordStatus').textContent = ui('已暫停，可繼續錄製或重新開始', 'Paused. Continue recording or start over.');
+      setStatus('recording.pausedStatus');
     }
     function stop() {
       if (mode() !== 'api') {
@@ -350,8 +372,8 @@
       isRecording = false; isPaused = false; isTranscribing = false; browserFinalText = '';
       stopTimer(); seconds = 0; captureState = 'idle';
       $('#timer').textContent = '00:00'; render();
+      setStatus(announce ? 'recording.cleared' : 'recording.initialStatus');
       if (announce) {
-        $('#recordStatus').textContent = ui('內容已清除，點「繼續錄製」重新開始', 'Cleared. Tap “Continue recording” to start again.');
         toast(ui('錄音與逐字稿已清除', 'Recording and transcript cleared'));
       }
     }
@@ -374,13 +396,14 @@
       listen(document, 'visibilitychange', handleVisibility);
       listen(window, 'pagehide', interruptApiRecording);
       render();
+      renderLanguage();
     }
     function dispose() {
       if (initialized) removers.splice(0).forEach(remove => remove());
       initialized = false;
       reset({ announce: false });
     }
-    return { initialize, dispose, start, pause, stop, resume: start, reset, render,
+    return { initialize, dispose, start, pause, stop, resume: start, reset, render, renderLanguage,
       getStatus, isBusy, transcribeBlob };
   }
   return { createRecordingController };
