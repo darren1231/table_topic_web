@@ -1,11 +1,16 @@
 ﻿const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
 const Recording = require('../public/recording-controller.js');
 const RecordingSession = require('../public/recording-session.js');
 const { browser } = require('./helpers/frontend.cjs');
 
 function fixture({ mode = 'api', getUserMedia, transcribe, onTranscript } = {}) {
   const b = browser();
+  const locales = Object.fromEntries(['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale => [locale,
+    JSON.parse(fs.readFileSync(path.join(__dirname, `../public/locales/${locale}.json`), 'utf8')).messages]));
+  let activeLocale = 'en-US';
   const streams = [], recorders = [], recognitions = [];
   const createStream = () => {
     const stream = { stopped: false, getTracks() { return [this]; }, getAudioTracks() { return [this]; },
@@ -26,7 +31,8 @@ function fixture({ mode = 'api', getUserMedia, transcribe, onTranscript } = {}) 
   b.context.navigator = { mediaDevices: devices };
   b.context.window.MediaRecorder = MediaRecorder;
   b.context.window.SpeechRecognition = Recognition;
-  const wake = { acquire() {}, release() {} };
+  const wake = { acquires: 0, releases: 0,
+    acquire() { this.acquires++; }, release() { this.releases++; } };
   const output = { transcript: 'unchanged', toasts: [] };
   let signedIn = false;
   const controller = Recording.createRecordingController({ document: b.context.document,
@@ -37,11 +43,15 @@ function fixture({ mode = 'api', getUserMedia, transcribe, onTranscript } = {}) 
     transcribe: transcribe || (async () => 'recognized words'),
     onTranscript: onTranscript || (text => { output.transcript = text; }),
     getTranscript: () => 'prior answer', getOwner: () => signedIn ? 'member-one' : null,
-    getLocale: () => 'en-US', t: b.context.I18n.translate, ui: (_, english) => english, toast: message => output.toasts.push(message),
+    getLocale: () => 'en-US', t: (key, variables = {}) => Object.entries(variables).reduce(
+      (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), locales[activeLocale][key] || key),
+    ui: (_, english) => english, toast: message => output.toasts.push(message),
     setInterval: b.context.setInterval, clearInterval: b.context.clearInterval,
     setTimeout: b.context.setTimeout, clearTimeout: b.context.clearTimeout,
     requestAnimationFrame: callback => callback(), formatTimer: seconds => `00:${String(seconds).padStart(2, '0')}` });
-  return { b, controller, devices, recorders, streams, recognitions, output, createStream, setSignedIn: value => { signedIn = value; } };
+  return { b, controller, devices, recorders, streams, recognitions, output, wake, createStream,
+    setLocale(locale) { activeLocale = locale; controller.renderLanguage(); },
+    setSignedIn: value => { signedIn = value; } };
 }
 
 test('initialize is idempotent and dispose removes recording controls', async () => {
@@ -90,6 +100,98 @@ test('reset while microphone permission is pending rejects the late stream', asy
   assert.equal(lateStream.stopped, true);
   assert.equal(f.recorders.length, 0);
   f.controller.dispose();
+});
+
+test('API recording acquires the screen lock before awaiting microphone permission', async () => {
+  let resolveStream;
+  const f = fixture({ getUserMedia: () => new Promise(done => { resolveStream = done; }) });
+  const starting = f.controller.start();
+  assert.equal(f.wake.acquires, 1);
+  f.controller.reset();
+  resolveStream(f.createStream());
+  await starting;
+  assert.ok(f.wake.releases > 0);
+  f.controller.dispose();
+});
+
+test('record button label follows idle, recording, paused and stopped states', async () => {
+  const f = fixture();
+  const label = f.b.get('#resumeRecordLabel');
+  f.controller.initialize();
+  assert.equal(label.textContent, 'Start recording');
+  await f.controller.start();
+  assert.equal(label.textContent, 'Recording…');
+  f.controller.pause();
+  assert.equal(label.textContent, 'Continue recording');
+  f.controller.stop();
+  assert.equal(label.textContent, 'Start recording');
+  f.controller.dispose();
+});
+
+test('status and record button are redrawn in every locale for all lifecycle states', async () => {
+  const expected = {
+    'zh-TW': [
+      '開始錄音', '點一下開始錄音', '錄音中…', '正在錄音，暫停後會自動轉錄',
+      '繼續錄音', '已暫停，可繼續錄音或重新開始',
+      '內容已清除，按「開始錄音」重新開始', '無法啟動麥克風，請按「開始錄音」重試。'
+    ],
+    'en-US': [
+      'Start recording', 'Tap to start recording', 'Recording…',
+      'Recording audio. It will transcribe when paused.', 'Continue recording',
+      'Paused. Continue recording or start over.', 'Cleared. Tap “Start recording” to begin again.',
+      'Could not start the microphone. Tap “Start recording” to try again.'
+    ],
+    'ja-JP': [
+      '録音を開始', 'タップして録音を開始', '録音中…',
+      '録音中です。一時停止すると自動で文字起こしします', '録音を続ける',
+      '一時停止中です。録音を続けるか、最初からやり直せます',
+      '内容を消去しました。「録音を開始」を押してやり直してください。',
+      'マイクを起動できませんでした。「録音を開始」を押して再試行してください。'
+    ],
+    ar: [
+      'بدء التسجيل', 'اضغط لبدء التسجيل', 'جارٍ التسجيل…',
+      'جارٍ تسجيل الصوت. سيُحوّل إلى نص عند الإيقاف المؤقت.', 'متابعة التسجيل',
+      'متوقف مؤقتاً. اضغط «متابعة التسجيل» أو ابدأ من جديد.',
+      'تم مسح المحتوى. اضغط «بدء التسجيل» للبدء من جديد.',
+      'تعذر تشغيل الميكروفون. اضغط «بدء التسجيل» للمحاولة مجددًا.'
+    ]
+  };
+  const locales = Object.keys(expected);
+  const f = fixture();
+  f.controller.initialize();
+  for (const locale of locales) {
+    f.setLocale(locale);
+    assert.equal(f.b.get('#resumeRecordLabel').textContent, expected[locale][0]);
+    assert.equal(f.b.get('#recordStatus').textContent, expected[locale][1]);
+  }
+  await f.controller.start();
+  for (const locale of locales) {
+    f.setLocale(locale);
+    assert.equal(f.b.get('#resumeRecordLabel').textContent, expected[locale][2]);
+    assert.equal(f.b.get('#recordStatus').textContent, expected[locale][3]);
+  }
+  f.controller.pause();
+  for (const locale of locales) {
+    f.setLocale(locale);
+    assert.equal(f.b.get('#resumeRecordLabel').textContent, expected[locale][4]);
+    assert.equal(f.b.get('#recordStatus').textContent, expected[locale][5]);
+  }
+  f.controller.reset();
+  for (const locale of locales) {
+    f.setLocale(locale);
+    assert.equal(f.b.get('#recordStatus').textContent, expected[locale][6]);
+  }
+  f.controller.dispose();
+
+  const failed = fixture({ getUserMedia: async () => { throw new Error('denied'); } });
+  failed.controller.initialize();
+  await failed.controller.start();
+  for (const locale of locales) {
+    failed.setLocale(locale);
+    assert.equal(failed.b.get('#resumeRecordLabel').textContent, expected[locale][0]);
+    assert.equal(failed.b.get('#recordStatus').textContent, expected[locale][7]);
+  }
+  failed.controller.dispose();
 });
 
 test('duplicate MediaRecorder onstop only uploads one segment and reports done', async () => {

@@ -37,6 +37,15 @@ let aiSettings = dataRecovery.read(AI_CONFIG_KEY, { validate: PracticeData.valid
   ] }) });
 const recoveryNotice = StorageRecovery.createNotice({ document, recovery: dataRecovery, t,
   download: text => downloadBackupBlob(new Blob([text], { type: 'application/json' }), 'table-topics-recovery.json') });
+function renderWakeLockStatus(status) {
+  const element = $('#wakeLockStatus');
+  if (!element) return;
+  element.hidden = status === 'idle';
+  element.textContent = status === 'active' ? t('wakeLock.active')
+    : status === 'unavailable' ? t('wakeLock.unavailable') : '';
+}
+const appWakeLock = WakeLock.createWakeLock({ navigator: window.navigator, document,
+  onStatus: renderWakeLockStatus });
 const speechController = SpeechController.createSpeechController({
   speechSynthesis: window.speechSynthesis, SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
   SpeechUtils, document,
@@ -44,6 +53,7 @@ const speechController = SpeechController.createSpeechController({
     validate: PracticeData.validateSpeechSettings, fallback: () => ({ voiceURI: '', rate: 0.9 })
   }),
   writeSettings: settings => dataRecovery.write(SPEECH_SETTINGS_KEY, settings),
+  wakeLock: appWakeLock,
   t, ui, toast, setTimeout: (...args) => globalThis.setTimeout(...args),
   clearTimeout: (...args) => globalThis.clearTimeout(...args)
 });
@@ -52,6 +62,7 @@ function applyUiLanguage() {
   I18n.setLocale(state.language);
   I18n.apply();
   updateCharCount();
+  recordingController?.renderLanguage();
   systemAiUiController?.render();
   feedbackController?.render();
   translateController?.refresh();
@@ -237,7 +248,8 @@ const recordingController = RecordingController.createRecordingController({
   getMediaRecorder: () => window.MediaRecorder,
   getSpeechRecognition: () => window.SpeechRecognition || window.webkitSpeechRecognition,
   recorderOptions: type => SystemAI.recorderOptions(type),
-  wakeLock: { acquire: () => WakeLock.acquire(), release: () => WakeLock.release() },
+  wakeLock: { acquire: () => appWakeLock.acquire('recording'),
+    release: () => appWakeLock.release('recording') },
   RecordingSession, getMode: activeTranscriptionMode, getProject: getActiveProject,
   transcribe: transcribeAudioBlobV2,
   onTranscript: (text, { append = false } = {}) => {

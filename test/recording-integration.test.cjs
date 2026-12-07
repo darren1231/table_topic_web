@@ -9,13 +9,16 @@ test('both recording modes acquire wake lock on start and release on pause and d
   for (const mode of ['browser', 'api']) {
     const b = recordingBrowser(mode, async () => Response.json({ text: 'Saved', usage: {}, cost: 0, balance: null }));
     await b.recording.start();
-    assert.ok(b.wake.acquires > 0);
-    b.recording.pause();
-    assert.ok(b.wake.releases > 0);
     await b.settle();
-    const releases = b.wake.releases;
+    assert.ok(b.wake.acquires > 0);
+    assert.equal(b.get('#wakeLockStatus').textContent, 'The screen will stay on');
+    b.recording.pause();
+    await b.settle();
+    assert.ok(b.wake.releases > 0);
+    assert.equal(b.get('#wakeLockStatus').textContent, '');
+    await b.settle();
     b.recording.reset();
-    assert.ok(b.wake.releases > releases);
+    assert.equal(b.run('appWakeLock.getStatus()'), 'idle');
     assert.equal(b.recording.getStatus().isRecording, false);
   }
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
@@ -202,6 +205,7 @@ test('microphone denial leaves recording stopped and allows an explicit retry', 
   assert.equal(b.recording.getStatus().isRecording, false);
   assert.equal(b.get('#resumeRecordButton').disabled, false);
   assert.ok(b.get('#recordStatus').textContent.includes('Could not start'));
+  assert.equal(b.get('#resumeRecordLabel').textContent, 'Start recording');
   b.context.navigator.mediaDevices.getUserMedia = original;
   await b.recording.resume();
   assert.equal(b.recording.getStatus().isRecording, true);
@@ -229,6 +233,16 @@ test('recording scripts load before app and interruption messages exist intact i
   for (const locale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
     const messages = JSON.parse(fs.readFileSync(path.join(publicDir, `locales/${locale}.json`), 'utf8')).messages;
     assert.ok(messages['recording.interrupted'].includes('{time}'));
-    for (const key of ['recording.interrupted', 'recording.startFailed', 'recording.finish']) assert.ok(!messages[key].includes('??'));
+    for (const key of ['recording.interrupted', 'recording.startButton', 'recording.resumeButton',
+      'recording.inProgressButton', 'recording.initialStatus', 'recording.apiRecording',
+      'recording.listening', 'recording.reconnecting', 'recording.startFailed', 'recording.pausedStatus',
+      'recording.pausedHint', 'recording.resumeHint', 'recording.cleared', 'recording.finish',
+      'wakeLock.active', 'wakeLock.unavailable']) assert.ok(!messages[key].includes('??'));
+    assert.ok(messages['recording.startFailed'].includes(messages['recording.startButton']), locale);
+    assert.ok(messages['recording.pausedHint'].includes(messages['recording.resumeButton']), locale);
+    for (const key of ['recording.interrupted', 'recording.pausedStatus', 'recording.cleared']) {
+      const buttonKey = key === 'recording.cleared' ? 'recording.startButton' : 'recording.resumeButton';
+      assert.ok(messages[key].includes(messages[buttonKey]), `${locale}: ${key} matches its button`);
+    }
   }
 });
