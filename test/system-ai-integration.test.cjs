@@ -209,3 +209,31 @@ test('system analysis, transcription, and translation work without loading byok.
   assert.deepEqual(b.run('saved.apiUsage.map(item=>item.kind).sort()'),
     ['analysis', 'transcription', 'translation']);
 });
+
+test('quick polish setting is committed by the AI settings owner and survives reload storage', () => {
+  const b = app();
+  b.run('setSmartCorrection(false)');
+  assert.equal(b.run('aiSettingsOwner.getProject("managed_system").smartCorrection'), false);
+  const stored = JSON.parse(b.storage.get('tableTopicsAIProjects.v1'));
+  assert.equal(stored.projects.find(project => project.id === 'managed_system').smartCorrection, false);
+});
+
+test('gateway transcription rawText reaches filler metrics when BYOK is not loaded', async () => {
+  const b = app({ loadByok: false, fetch: async url => {
+    if (url === '/api/ai/transcribe') return success('Um, um, we can begin.');
+    return success('We can begin now with everyone.');
+  } });
+  b.run('aiSettingsOwner.updateProject("managed_system", { smartCorrection: true })');
+  assert.equal(b.run('getActiveProject().smartCorrection'), true);
+  b.context.audio = new Blob(['audio'], { type: 'audio/webm' });
+  const gatewayResult = await b.run('systemAiGateway.transcribeWithRaw(audio,getActiveProject())');
+  assert.deepEqual(JSON.parse(JSON.stringify(gatewayResult)), {
+    text: 'Um, um, we can begin.', rawText: 'Um, um, we can begin.'
+  });
+  const result = await b.run('transcribeAudioBlobWithRaw(audio,getActiveProject())');
+  assert.equal(result.text, 'We can begin now with everyone.');
+  assert.equal(result.rawText, 'Um, um, we can begin.');
+  b.context.rawForMetrics = result.rawText;
+  assert.equal(b.run('SpeechMetrics.countFillers(rawForMetrics,"en-US").total'), 2);
+  assert.equal(b.run('SpeechMetrics.countFillers("We can begin now with everyone.","en-US").total'), 0);
+});

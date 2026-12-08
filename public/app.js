@@ -501,8 +501,8 @@ function syncSmartCorrectionControls() {
 }
 
 function setSmartCorrection(enabled) {
-  getActiveProject().smartCorrection = Boolean(enabled);
-  persistAISettings();
+  const project = getActiveProject();
+  aiSettingsOwner.updateProject(project.id, { smartCorrection: Boolean(enabled) });
   syncSmartCorrectionControls();
 }
 
@@ -564,8 +564,9 @@ async function transcribeWithSystem(blob, project) {
   $('#recordStatus').textContent = t('systemAi.transcribing');
   setTranscriptionApiStatus(t('systemAi.transcribing'), 'calling');
   try {
-    let text = await systemAiGateway.transcribe(blob, project);
-    const rawText = text;
+    const transcript = await systemAiGateway.transcribeWithRaw(blob, project);
+    const rawText = transcript.rawText;
+    let text = rawText;
     systemAiUiController.render(); renderApiUsageDashboard();
     if (project.smartCorrection !== false) text = await polishTranscriptWithAgent(text, project);
     $('#recordStatus').textContent = t('systemAi.transcriptionDone');
@@ -734,8 +735,7 @@ async function transcribeAudioBlobV2(blob, project) {
 }
 async function transcribeAudioBlobWithRaw(blob, project) {
   if (project.provider === 'system') return transcribeWithSystem(blob, project);
-  const text = await systemAiGateway.transcribe(blob, project);
-  return { text, rawText: text };
+  return systemAiGateway.transcribeWithRaw(blob, project);
 }
 function polishTranscriptWithAgent(rawText, project) { return coachController.polishTranscript(rawText, project); }
 function hasPendingAuthCallback(){
