@@ -44,22 +44,25 @@
       }
     }
     function recordUsage(next, owner) {
-      if (owner !== getOwner()) return;
+      if (!setBalance(next, owner)) return;
+      render();
+    }
+    function setBalance(next, owner) {
+      if (owner !== getOwner()) return false;
       balance = next || null;
       if (next) exhausted = next.exhausted;
       revision++;
-      render();
+      return true;
     }
     function markExhausted(owner) {
       if (owner !== getOwner()) return;
       revision++;
       exhausted = true;
-      render();
     }
     return {
       initialize() { if (ready) return; ready = true; render(); },
       dispose() { ready = false; revision++; },
-      render, refresh, resetForOwner, recordUsage, markExhausted,
+      render, refresh, resetForOwner, recordUsage, setBalance, markExhausted,
       isExhausted: () => exhausted,
       getBalance: () => balance,
     };

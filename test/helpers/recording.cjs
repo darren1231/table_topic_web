@@ -35,7 +35,9 @@ function recordingBrowser(mode = 'api', fetch) {
   }
   b.context.MediaRecorder = b.window.MediaRecorder = MediaRecorder;
   b.window.SpeechRecognition = class { constructor() { recognitions.push(this); } start() {} stop() {} abort() {} };
-  b.run(`getActiveProject().transcriptionMode = '${mode}'; getActiveProject().smartCorrection = false;`);
+  b.run(`aiSettingsOwner.updateProject('managed_system', {
+    transcriptionMode: '${mode}', smartCorrection: false
+  });`);
   b.run('recordingController.initialize()');
   return { ...b, recorders, streams, recognitions, timers, wake,
     recording: b.run('recordingController'),

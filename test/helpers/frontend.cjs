@@ -93,7 +93,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
 }
 
 function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); },
-  balanceFetch, tokenFetch, nativeWakeLock, ...browserOptions } = {}) {
+  balanceFetch, tokenFetch, loadByok = true, nativeWakeLock, ...browserOptions } = {}) {
   const b = browser(browserOptions);
   if (nativeWakeLock) b.context.window.navigator.wakeLock = nativeWakeLock;
   b.storage.set('tableTopicsAIProjects.v1', JSON.stringify({ activeId: 'legacy', projects: [
@@ -107,9 +107,11 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
     scheduleSync() {},
   };
   b.context.SystemAI = require('../../public/system-ai.js');
+  b.context.SystemAIGateway = require('../../public/system-ai-gateway.js');
+  b.context.AiSettings = require('../../public/ai-settings.js');
   b.context.SystemAIUI = require('../../public/system-ai-ui.js');
   b.context.CoachSystem = require('../../public/coach-system.js');
-  b.context.Byok = require('../../public/byok.js');
+  if (loadByok) b.context.Byok = require('../../public/byok.js');
   b.context.Navigation = require('../../public/navigation.js');
   b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };
   b.context.TokenUI = require('../../public/token-ui.js');

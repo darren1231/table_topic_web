@@ -81,23 +81,24 @@
     };
   }
 
-  function createOwnerClient({ fetch, getAccessToken, getOwner, owner }) {
-    const client = createClient({ fetch, getAccessToken: async () => {
+  function createOwnerClient({ fetch, getAccessToken, getOwner, owner, clientFactory }) {
+    const scopedAccessToken = async () => {
       if (getOwner() !== owner) return null;
       const token = await getAccessToken();
       return getOwner() === owner ? token : null;
-    } });
-    async function invoke(method, input) {
-      const result = await client[method](input);
+    };
+    const client = clientFactory
+      ? clientFactory({ fetch, getAccessToken: scopedAccessToken })
+      : createClient({ fetch, getAccessToken: scopedAccessToken });
+    async function invoke(method, ...args) {
+      const result = await client[method](...args);
       if (getOwner() !== owner) throw failure(interpretResponse(401));
       return result;
     }
-    return {
-      balance: () => invoke('balance'),
-      respond: input => invoke('respond', input),
-      translate: input => invoke('translate', input),
-      transcribe: input => invoke('transcribe', input),
-    };
+    return new Proxy(client, { get(target, method) {
+      const value = target[method];
+      return typeof value === 'function' ? (...args) => invoke(method, ...args) : value;
+    } });
   }
 
   function prepareSettings(settings, t) {

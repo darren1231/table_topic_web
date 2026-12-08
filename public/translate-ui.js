@@ -10,7 +10,7 @@
   })[character]);
 
   function createTranslateController({ document, translate, addReviewCard, restoreReviewCard,
-    appendUsage, t, getLocale, getOwner, onSignIn, onCreditExhausted, storage, makeId, now = () => new Date().toISOString(),
+    t, getLocale, getOwner, onSignIn, onCreditExhausted, storage, makeId, now = () => new Date().toISOString(),
     authEvents }) {
     const elements = {
       input: document.getElementById('translateText'),
@@ -111,14 +111,10 @@
       }
       const requestRevision = ++revision;
       const explanationLocale = getLocale();
-      const startedAt = Date.now();
       phase = 'loading'; result = null; errorKey = ''; showSignIn = false; showCredits = false;
       saveStates.clear(); render();
       try {
         const response = await translate({ text, targetLanguage, explanationLocale }, requestOwner);
-        try {
-          await appendUsage({ kind: 'translation', owner: requestOwner, startedAt, ...response });
-        } catch {}
         if (requestRevision !== revision || requestOwner !== getOwner()) return;
         const translation = TranslationCoach.validateResult(response?.translation, targetLanguage);
         result = { text, targetLanguage, explanationLocale, owner: requestOwner, variants: translation.variants };

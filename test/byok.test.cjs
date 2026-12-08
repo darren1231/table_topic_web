@@ -1,9 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Byok = require('../public/byok.js');
-const SystemAI = require('../public/system-ai.js');
 const HtmlUtils = require('../public/html-utils.js');
-const CoachParsing = require('../public/coach-parsing.js');
 const { app } = require('./helpers/frontend.cjs');
 
 function fixture({ enabled = true, saveManagedProject = () => {}, fetch = async () => Response.json({
@@ -11,25 +9,21 @@ function fixture({ enabled = true, saveManagedProject = () => {}, fetch = async 
   cost: 0, balance: null
 }) } = {}) {
   const browser = app({ signedIn: false, fetch });
-  const projects = browser.run('aiSettings.projects');
+  const settings = browser.run('aiSettingsOwner');
+  const projects = settings.getSnapshot().projects;
   const repository = browser.run('practiceRepository');
+  const usage = [];
   const controller = Byok.create({ enabled, document: browser.context.document,
-    fetch, repository, getProjects: () => projects,
-    getProject: id => projects.find(project => project.id === id),
-    getActiveProjectId: () => projects[0]?.id,
+    fetch, repository, settings,
     getActiveProject: () => projects[0],
-    getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
-    updateProject: (id, changes) => Object.assign(projects.find(project => project.id === id), changes),
-    createProject: project => projects.push(project), deleteProject() {}, setActiveProject() {},
-    persistSettings() {}, getLocale: () => 'en-US', t: key => key,
+    getLocale: () => 'en-US', t: key => key,
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: (value, fallback = 0) => {
       const number = Number(value); return Number.isFinite(number) ? number : fallback;
-    }, makeId: prefix => `${prefix}_test`, callSystemText: async () => 'system reply',
+    }, makeId: prefix => `${prefix}_test`, usageRecorder: (project, data, options) =>
+      browser.run('systemAiGateway').recordUsage(project, data, options),
     renderSystemUsageDashboard() {}, renderManagedProjectSettings() {},
     saveManagedProject,
-    selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
-    normalizeApiUsage: CoachParsing.normalizeApiUsage,
     defaultPrompts: { zh: 'Chinese prompt', en: 'English prompt' },
     setTranscribing() {}, updateRecorderControls() {}, polishTranscript: async text => text,
     toast() {} });
@@ -50,7 +44,7 @@ test('BYOK provider adapters retain their request formats and usage accounting',
     } });
     const project = { ...f.projects[0], provider, endpoint: expectedUrl,
       apiKey: 'secret-placeholder', model: 'test-model', prompt: 'coach' };
-    assert.equal(await f.controller.callAgent('hello', project), 'OK');
+    assert.equal(await f.controller.respond('hello', project), 'OK');
     assert.equal(requests[0].url, expectedUrl);
     assert.equal(verify(JSON.parse(requests[0].init.body)), true);
     assert.equal(f.repository.getReadOnlySnapshot().apiUsage[0].inputTokens, 12);
@@ -58,30 +52,20 @@ test('BYOK provider adapters retain their request formats and usage accounting',
   }
 });
 
-test('disabled BYOK routes system projects to the system adapter and rejects provider calls', async () => {
-  let systemCalls = 0;
+test('BYOK refuses system projects so the gateway remains the only system route', async () => {
   const f = fixture({ enabled: false });
   f.controller = Byok.create({ enabled: false, document: f.browser.context.document,
     fetch: async () => { throw new Error('Must not call provider'); }, repository: f.repository,
-    getProjects: () => f.projects, getProject: id => f.projects.find(project => project.id === id),
-    getActiveProjectId: () => f.projects[0]?.id, getActiveProject: () => f.projects[0],
-    getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
-    updateProject() {}, createProject() {}, deleteProject() {}, setActiveProject() {},
-    persistSettings() {}, getLocale: () => 'en-US', t: key => key,
+    settings: f.browser.run('aiSettingsOwner'), getActiveProject: () => f.projects[0],
+    getLocale: () => 'en-US', t: key => key,
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: Number, makeId: () => 'unused',
-    callSystemText: async () => { systemCalls++; return 'system reply'; },
     renderSystemUsageDashboard() {}, renderManagedProjectSettings() {},
-    selectProvider: SystemAI.selectProvider, interpretResponse: SystemAI.interpretResponse,
-    normalizeApiUsage: CoachParsing.normalizeApiUsage, defaultPrompts: { zh: '', en: '' },
+    usageRecorder() {}, defaultPrompts: { zh: '', en: '' },
     setTranscribing() {}, updateRecorderControls() {}, polishTranscript: async value => value,
     toast() {} });
-  assert.equal(await f.controller.callAgent('hi', { provider: 'system' }), 'system reply');
-  assert.equal(systemCalls, 1);
-  await assert.rejects(f.controller.callAgent('hi', { provider: 'openai' }), error => {
-    assert.equal(error.code, 'unauthorized');
-    return true;
-  });
+  await assert.rejects(f.controller.respond('hi', { provider: 'system' }), TypeError);
+  await assert.rejects(f.controller.respond('hi', { provider: 'openai' }), { code: 'byok_disabled' });
 });
 
 test('BYOK transcription records usage and forwards transcript to its UI adapter', async () => {
@@ -90,8 +74,7 @@ test('BYOK transcription records usage and forwards transcript to its UI adapter
     apiKey: 'secret-placeholder', transcriptionModel: 'transcribe', smartCorrection: false };
   let text = '';
   const transcript = await f.controller.transcribeAudioBlobV2(
-    new Blob(['audio'], { type: 'audio/webm' }), project,
-    async () => { throw new Error('System fallback should not run'); });
+    new Blob(['audio'], { type: 'audio/webm' }), project);
   text = transcript;
   assert.equal(text, 'Transcript');
   assert.equal(f.repository.getReadOnlySnapshot().apiUsage[0].kind, 'transcription');
