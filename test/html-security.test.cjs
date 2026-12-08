@@ -46,26 +46,18 @@ function setLibraryStatus(b, value) {
 }
 
 function createByok(b) {
-  const projects = b.run('aiSettings.projects');
+  const settings = b.run('aiSettingsOwner');
   return Byok.create({ enabled: true, document: b.context.document,
     fetch: (...args) => b.context.fetch(...args), repository: b.run('practiceRepository'),
-    getProjects: () => projects, getProject: id => projects.find(project => project.id === id),
-    getActiveProjectId: () => projects[0]?.id,
-    getActiveProject: () => projects.find(project => project.id === projects[0]?.id),
-    getManagedProject: provider => ({ id: `managed_${provider}`, provider }),
-    updateProject: (id, changes) => Object.assign(projects.find(project => project.id === id), changes),
-    createProject: project => projects.push(project),
-    deleteProject: id => { for (let i = projects.length - 1; i >= 0; i--) if (projects[i].id === id) projects.splice(i, 1); },
-    setActiveProject: id => { projects.activeId = id; }, persistSettings() {},
+    settings,
+    getActiveProject: () => settings.getActiveProject(),
     getLocale: () => 'en-US', t: (...args) => b.context.I18n.translate(...args),
     ui: (_, english) => english, escapeHtml: HtmlUtils.escapeHtml,
     safeUrl: HtmlUtils.safeUrl, finiteNumber: (value, fallback = 0) => {
       const number = Number(value); return Number.isFinite(number) ? number : fallback;
     }, makeId: () => 'usage-test',
-    callSystemText: async () => '', renderSystemUsageDashboard() {},
-    renderManagedProjectSettings() {}, selectProvider: SystemAI.selectProvider,
-    interpretResponse: SystemAI.interpretResponse,
-    normalizeApiUsage: CoachParsing.normalizeApiUsage,
+    renderSystemUsageDashboard() {},
+    renderManagedProjectSettings() {}, usageRecorder() {},
     defaultPrompts: { zh: 'Chinese coach prompt', en: 'English coach prompt' },
     setTranscribing() {}, updateRecorderControls() {}, polishTranscript: async text => text,
     toast() {} });
@@ -107,7 +99,7 @@ ayload}];});");
 });
 
 test('BYOK API usage and project renderers reject unsafe data through the module interface', async () => {
-  const b = fixture(), byok = createByok(b), projects = b.run('aiSettings.projects');
+  const b = fixture(), byok = createByok(b), projects = b.run('aiSettingsOwner.getSnapshot().projects');
   b.run(`\
 practiceRepository.legacy.withDraft(saved => {saved.apiUsage=[{createdAt:'\
 ${date}\

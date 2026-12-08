@@ -50,7 +50,9 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
   const storage = new Map(storageEntries);
   const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
   const messages = JSON.parse(fs.readFileSync(path.join(publicDir, 'locales/en-US.json'), 'utf8')).messages;
+  const navigator = {};
   const window = {
+    navigator,
     location: null,
     scrollTo() {},
     addEventListener(name, listener) { events.set(name, [...(events.get(name) || []), listener]); },
@@ -58,7 +60,7 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
     dispatchEvent(event) { for (const listener of events.get(event.type) || []) listener(event); },
   };
   const context = vm.createContext({
-    window, document: { visibilityState: 'visible', querySelector: get, querySelectorAll: () => [], getElementById: id => get(`#${id}`), createElement,
+    window, navigator, document: { visibilityState: 'visible', querySelector: get, querySelectorAll: () => [], getElementById: id => get(`#${id}`), createElement,
       addEventListener(name, listener) { const key = `document:${name}`; events.set(key, [...(events.get(key) || []), listener]); },
       removeEventListener(name, listener) { const key = `document:${name}`; events.set(key, (events.get(key) || []).filter(item => item !== listener)); },
       dispatchEvent(event) { for (const listener of events.get(`document:${event.type}`) || []) listener(event); } },
@@ -90,8 +92,10 @@ function browser({ storageEntries = [], now, createElement = tag => new Element(
   return { context, nodes, storage, get, run: (source, options) => vm.runInContext(source, context, options) };
 }
 
-function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); }, balanceFetch, tokenFetch, ...browserOptions } = {}) {
+function app({ signedIn = true, fetch = async () => { throw new Error('Unexpected test fetch'); },
+  balanceFetch, tokenFetch, loadByok = true, nativeWakeLock, ...browserOptions } = {}) {
   const b = browser(browserOptions);
+  if (nativeWakeLock) b.context.window.navigator.wakeLock = nativeWakeLock;
   b.storage.set('tableTopicsAIProjects.v1', JSON.stringify({ activeId: 'legacy', projects: [
     { id: 'legacy', name: 'Legacy project', provider: 'openai', apiKey: 'legacy-placeholder', endpoint: 'https://legacy.example.invalid' },
   ] }));
@@ -103,9 +107,11 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
     scheduleSync() {},
   };
   b.context.SystemAI = require('../../public/system-ai.js');
+  b.context.SystemAIGateway = require('../../public/system-ai-gateway.js');
+  b.context.AiSettings = require('../../public/ai-settings.js');
   b.context.SystemAIUI = require('../../public/system-ai-ui.js');
   b.context.CoachSystem = require('../../public/coach-system.js');
-  b.context.Byok = require('../../public/byok.js');
+  if (loadByok) b.context.Byok = require('../../public/byok.js');
   b.context.Navigation = require('../../public/navigation.js');
   b.context.TranslateUI = { createTranslateController: () => ({ initialize() {}, invalidate() {}, refresh() {} }) };
   b.context.TokenUI = require('../../public/token-ui.js');

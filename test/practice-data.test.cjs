@@ -320,7 +320,7 @@ test('backup parsing rejects manuscript records that would fail when edited or r
 test('app schema and backup adapters use current state and keep persistence outside the data module', () => {
   const b = app({ signedIn: false, now });
   b.run("practiceRepository.restoreRemote({history:[]});");
-  b.run("aiSettings={activeId:'current',projects:[{id:'current',apiKey:'current-placeholder'}]}; state.language='ja-JP';");
+  b.run("aiSettingsOwner.replaceAll({activeId:'current',projects:[{id:'current',apiKey:'current-placeholder'}]}); state.language='ja-JP';");
   const writes = [];
   b.window.tableTopicsCloud.scheduleSync = data => writes.push(plain(data));
   b.run('ensureDataSchema();');
@@ -363,7 +363,7 @@ test('import UI publishes committed normalized data before syncing, with no relo
   const committed = JSON.parse(b.storage.get('tableTopicsPractice.v1'));
   assert.equal(committed.history[0].id, 'imported-practice');
   assert.deepEqual(plain(b.run('saved')), committed);
-  assert.deepEqual(plain(b.run('aiSettings')), JSON.parse(b.storage.get('tableTopicsAIProjects.v1')));
+  assert.deepEqual(plain(b.run('aiSettingsOwner.getSnapshot()')), JSON.parse(b.storage.get('tableTopicsAIProjects.v1')));
   assert.equal(b.run('state.language'), 'en-US');
   assert.deepEqual(JSON.parse(b.storage.get('tableTopicsAIProjects.v1')).projects[0], payload.data.aiSettings.projects[0]);
   assert.equal(b.storage.get('tableTopicsLanguage.v1'), 'en-US');

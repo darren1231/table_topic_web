@@ -119,6 +119,32 @@ async function visibility(page, state) {
   }, state);
 }
 
+test('recording button labels match each interface language and capture state', async ({
+  signedInPage: page, sandbox
+}, testInfo) => {
+  await recordingWorkspace(page);
+  sandbox.handleApi('transcribe', () => ({ body: transcription('Test speech.'), status: 200 }));
+  const labels = {
+    'zh-TW': ['開始錄音', '錄音中…', '繼續錄音'],
+    'en-US': ['Start recording', 'Recording…', 'Continue recording'],
+    'ja-JP': ['録音を開始', '録音中…', '録音を続ける'],
+    ar: ['بدء التسجيل', 'جارٍ التسجيل…', 'متابعة التسجيل']
+  };
+  for (const [locale, [start, active, resume]] of Object.entries(labels)) {
+    await page.locator('#languageSelect').selectOption(locale);
+    const label = page.locator('#resumeRecordLabel');
+    await expect(label).toHaveText(start);
+    await page.locator('#resumeRecordButton').click();
+    await expect(label).toHaveText(active);
+    await page.locator('#pauseRecordButton').click();
+    await expect(label).toHaveText(resume);
+    await page.locator('#restartRecordButton').click();
+    await expect(label).toHaveText(start);
+  }
+  await page.locator('#languageSelect').selectOption('zh-TW');
+  await page.screenshot({ path: testInfo.outputPath('recording-button-labels.png'), fullPage: true });
+});
+
 test('real recorded audio is uploaded on pause and its transcript appears in the answer', async ({ signedInPage: page, sandbox }) => {
   await recordingWorkspace(page);
   sandbox.handleApi('transcribe', request => {

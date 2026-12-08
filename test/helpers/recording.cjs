@@ -1,21 +1,25 @@
 const { app } = require('./frontend.cjs');
 
 function recordingBrowser(mode = 'api', fetch) {
-  const b = app({ fetch });
+  const wake = { acquires: 0, releases: 0, native: { request: async () => {
+    wake.acquires++;
+    return { released: false, addEventListener() {}, async release() { wake.releases++; } };
+  } } };
+  const b = app({ fetch, nativeWakeLock: wake.native });
   const recorders = [], streams = [], recognitions = [], timers = new Map();
   let nextTimer = 0;
   b.context.clearInterval = id => timers.delete(id);
   b.context.setInterval = fn => { const id = ++nextTimer; timers.set(id, fn); return id; };
   b.context.requestAnimationFrame = fn => fn();
   b.window.scrollTo = () => {};
-  b.context.navigator = { mediaDevices: { getUserMedia: async () => {
+  Object.assign(b.context.navigator, { mediaDevices: { getUserMedia: async () => {
     const listeners = new Map();
     const track = { stopped: false, stop() { this.stopped = true; },
       addEventListener: (name, fn) => listeners.set(name, fn),
       emit: name => listeners.get(name)?.() };
     const stream = { track, getTracks: () => [track], getAudioTracks: () => [track] };
     streams.push(stream); return stream;
-  } } };
+  } } });
   class MediaRecorder {
     static isTypeSupported() { return true; }
     constructor(stream, options) {
@@ -31,9 +35,9 @@ function recordingBrowser(mode = 'api', fetch) {
   }
   b.context.MediaRecorder = b.window.MediaRecorder = MediaRecorder;
   b.window.SpeechRecognition = class { constructor() { recognitions.push(this); } start() {} stop() {} abort() {} };
-  const wake = { acquires: 0, releases: 0, acquire() { this.acquires++; }, release() { this.releases++; } };
-  b.context.WakeLock = wake;
-  b.run(`getActiveProject().transcriptionMode = '${mode}'; getActiveProject().smartCorrection = false;`);
+  b.run(`aiSettingsOwner.updateProject('managed_system', {
+    transcriptionMode: '${mode}', smartCorrection: false
+  });`);
   b.run('recordingController.initialize()');
   return { ...b, recorders, streams, recognitions, timers, wake,
     recording: b.run('recordingController'),
