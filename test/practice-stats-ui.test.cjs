@@ -23,7 +23,9 @@ function element(id = '') {
 function setup() {
   const ids = ['prevMonthButton','nextMonthButton','calendarLanguageFilter','calendarGrid',
     'calendarStats','calendarMonthLabel','dayDetailPanel','dayDetailTitle','dayDetailContent',
-    'trendPeriod','trendLanguageFilter','trendSummary','scoreTrendChart','metricTrendChart'];
+    'trendPeriod','trendLanguageFilter','trendSummary','scoreTrendChart','metricTrendChart',
+    'fillerTrendChart','speechRateTrendChart','fillerTrendTitle','speechRateTrendTitle',
+    'speechFillersLabel','speechRateLabel'];
   const nodes = Object.fromEntries(ids.map(id => [id, element(id)]));
   nodes.calendarLanguageFilter.buttons = ['all','zh-TW','en-US','ja-JP','ar'].map(language => {
     const button = element(); button.dataset = { language }; return button;
@@ -70,6 +72,23 @@ test('trend language and period controls update the selected entries', () => {
   f.nodes.trendPeriod.onchange({ target: f.nodes.trendPeriod });
   assert.deepEqual(f.controller.getTrendEntries().map(entry => entry.id), ['new-en']);
   assert.match(f.nodes.scoreTrendChart.innerHTML, /80/);
+});
+
+test('filler and speaking rate charts render independent zero-based axes', () => {
+  const f = setup();
+  f.history[0].speechMetrics = { fillerTotal: 2, durationSeconds: 30, rate: 120,
+    rateUnit: 'characters-per-minute' };
+  f.controller.renderScoreTrends();
+  const ticks = svg => [...svg.matchAll(/<text x="38" y="[^"]+" text-anchor="end">([^<]+)<\/text>/g)]
+    .map(match => match[1]);
+  assert.match(f.nodes.fillerTrendChart.innerHTML, /series-fillers/);
+  assert.doesNotMatch(f.nodes.fillerTrendChart.innerHTML, /series-speech-rate/);
+  assert.match(f.nodes.speechRateTrendChart.innerHTML, /series-speech-rate/);
+  assert.doesNotMatch(f.nodes.speechRateTrendChart.innerHTML, /series-fillers/);
+  assert.deepEqual(ticks(f.nodes.fillerTrendChart.innerHTML), ['0','1','2','3','4']);
+  assert.deepEqual(ticks(f.nodes.speechRateTrendChart.innerHTML), ['0','50','100','150','200']);
+  assert.equal(f.nodes.fillerTrendTitle.textContent, 'speechMetrics.fillersTrendTitle');
+  assert.equal(f.nodes.speechRateTrendTitle.textContent, 'speechMetrics.rateTrendTitle');
 });
 
 test('initialize is idempotent and dispose removes calendar handlers', () => {

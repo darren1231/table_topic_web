@@ -52,10 +52,10 @@
         `${project.prompt || t('systemAi.defaultPrompt')}\n${t('systemAi.jsonOnly')}`,
       input: instruction, kind }, project, kind).then(result => result.text);
     }
-    function transcribe(blob, project) {
+    function transcribeWithRaw(blob, project) {
       if (project?.provider !== 'system') {
         if (!enabled || !byok || project?.provider === 'builtin') return unavailable();
-        return byok.transcribeAudioBlobV2(blob, project);
+        return byok.transcribeAudioBlobWithRaw(blob, project);
       }
       if (SystemAI.isAudioTooLarge(blob.size)) {
         const error = Object.assign(new Error('systemAi.audioTooLarge'), {
@@ -64,12 +64,15 @@
         return Promise.reject(error);
       }
       return run('transcribe', { file: blob, prompt: t('systemAi.transcriptionPrompt') },
-        project, 'transcription').then(result => result.text);
+        project, 'transcription').then(result => ({ text: result.text, rawText: result.text }));
+    }
+    function transcribe(blob, project) {
+      return Promise.resolve(transcribeWithRaw(blob, project)).then(result => result.text);
     }
     function translate(request) {
       return run('translate', request, getSystemProject(), 'translation');
     }
-    return { respond, transcribe, translate,
+    return { respond, transcribe, transcribeWithRaw, translate,
       balance(owner = getOwner()) { return createOwnerClient(owner).balance(); },
       createOwnerClient,
       recordUsage(project, data, options) { return recordUsage(project, data, options); } };

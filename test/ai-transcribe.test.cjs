@@ -2,6 +2,17 @@ const assert = require('node:assert/strict');
 const { fakeSigningSecret, fakeUserId, fakeAuthorization, fakeJwt } = require('./helpers/signing.cjs');
 const { test } = require('node:test');
 const { assertTiming } = require('./helpers/server-timing.cjs');
+const locales = ['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale =>
+  require(`../public/locales/${locale}.json`).messages);
+
+test('all transcription prompts request verbatim fillers within the API prompt limit', () => {
+  const markers = ['贅字', 'filler', 'フィラー', 'كلمات التردد'];
+  locales.forEach((messages, index) => {
+    const prompt = messages['systemAi.transcriptionPrompt'];
+    assert.ok(prompt.length <= 2000);
+    assert.ok(prompt.includes(markers[index]));
+  });
+});
 
 const env = { USAGE_SIGNING_SECRET: fakeSigningSecret,
   CHATGPT_PREVIEW_KEY: 'preview-placeholder', CHATGPT_PRODUCTION_KEY: 'production-placeholder',

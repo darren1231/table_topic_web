@@ -15,7 +15,8 @@
     setTimeout, clearTimeout, requestAnimationFrame, formatTimer }) {
     let isRecording = false, isPaused = false, isTranscribing = false, discardAudio = false;
     let seconds = 0, timerId = null, recognition = null, recognitionRestartTimer = null;
-    let browserFinalText = '', mediaRecorder = null, mediaStream = null, audioChunks = [];
+    let browserFinalText = '', rawTranscript = '', transcriptSource = '';
+    let mediaRecorder = null, mediaStream = null, audioChunks = [];
     let apiRecordingSession = RecordingSession.create();
     let apiCapture = null, apiStarting = null, apiGeneration = 0;
     const apiSegments = new Map(), apiUploadWaiters = new Set(), uploadStates = new Map();
@@ -67,7 +68,8 @@
       if (statusKey) $('#recordStatus').textContent = t(statusKey, statusVariables);
     }
     function getStatus() {
-      return { isRecording, isPaused, isTranscribing, seconds, capture: captureState,
+      return { isRecording, isPaused, isTranscribing, seconds, rawTranscript,
+        source: transcriptSource, capture: captureState,
         isStarting: Boolean(apiStarting), uploads: [...uploadStates].map(([sequence, status]) => ({ sequence, status })) };
     }
     function isBusy() { return isTranscribing || Boolean(apiStarting); }
@@ -83,10 +85,16 @@
       if (timerId !== null) clearInterval(timerId);
       timerId = null;
     }
-    async function transcribeBlob(blob, project) {
+    async function transcribeBlobResult(blob, project) {
       isTranscribing = true; render();
-      try { return await transcribe(blob, project); }
+      try {
+        const result = await transcribe(blob, project);
+        return typeof result === 'string' ? { text: result, rawText: result } : result;
+      }
       finally { isTranscribing = false; render(); }
+    }
+    async function transcribeBlob(blob, project) {
+      return (await transcribeBlobResult(blob, project))?.text;
     }
     function queueAudioTranscription(blob, project, generation, sequence, shouldUpload) {
       uploadStates.set(sequence, 'queued');
@@ -94,10 +102,11 @@
         if (!await shouldUpload() || !currentGeneration(generation)) return;
         uploadStates.set(sequence, 'running');
         try {
-          const text = await transcribeBlob(blob, project);
+          const result = await transcribeBlobResult(blob, project);
           if (!currentGeneration(generation)) return;
-          if (typeof text !== 'string' || !text.trim()) throw new Error('Transcription returned no text');
-          onTranscript(text, { append: true });
+          if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('Transcription returned no text');
+          rawTranscript = [rawTranscript, result.rawText || result.text].filter(Boolean).join('\n');
+          onTranscript(result.text, { append: true, rawText: result.rawText || result.text });
           uploadStates.set(sequence, 'done');
         } catch (error) {
           if (currentGeneration(generation)) uploadStates.set(sequence, 'failed');
@@ -265,7 +274,8 @@
           else interim += event.results[index][0].transcript;
         }
         lastInterim = interim;
-        onTranscript(browserFinalText + interim, { append: false });
+        rawTranscript = browserFinalText + interim;
+        onTranscript(browserFinalText + interim, { append: false, rawText: rawTranscript });
       };
       instance.onerror = event => {
         if (event.error === 'aborted') return;
@@ -277,7 +287,8 @@
         if (recognition !== instance || discardAudio) return;
         if (lastInterim) {
           browserFinalText += lastInterim; lastInterim = '';
-          onTranscript(browserFinalText, { append: false });
+          rawTranscript = browserFinalText;
+          onTranscript(browserFinalText, { append: false, rawText: rawTranscript });
         }
         if (!isRecording) return;
         setStatus('recording.reconnecting');
@@ -301,6 +312,10 @@
       const currentMode = mode();
       if (isRecording || apiStarting || (isTranscribing && currentMode !== 'api')) return false;
       discardAudio = false;
+      if (!transcriptSource || captureState === 'idle' || captureState === 'stopped') {
+        transcriptSource = currentMode === 'api' ? 'api' : 'browser';
+      }
+      if (!rawTranscript) rawTranscript = getTranscript();
       if (currentMode === 'api') {
         const project = getProject();
         if (project.provider !== 'system' && (!project.apiKey
@@ -369,7 +384,8 @@
         try { mediaRecorder.stop(); } catch {}
       }
       stopStream(); audioChunks = []; mediaRecorder = null;
-      isRecording = false; isPaused = false; isTranscribing = false; browserFinalText = '';
+      isRecording = false; isPaused = false; isTranscribing = false;
+      browserFinalText = ''; rawTranscript = ''; transcriptSource = '';
       stopTimer(); seconds = 0; captureState = 'idle';
       $('#timer').textContent = '00:00'; render();
       setStatus(announce ? 'recording.cleared' : 'recording.initialStatus');

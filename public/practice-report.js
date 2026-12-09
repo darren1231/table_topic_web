@@ -27,7 +27,8 @@
     };
   }
   function renderCoachReportHtml(result, options) {
-    const { addedIds = [], labels, escapeHtml, finiteNumber = finite, parseScore = finite } = options;
+    const { addedIds = [], labels, speechLabels, speechInfo, escapeHtml,
+      finiteNumber = finite, parseScore = finite } = options;
     const hasAdded = id => addedIds instanceof Set ? addedIds.has(id) : addedIds.includes(id);
     const improvements = (result.improvements || []).map(item =>
       `<article class="improvement-item"><h4>${escapeHtml(item.title || labels.improvementTitle)}`+
@@ -76,9 +77,11 @@
       `<div><span>${escapeHtml(labels.overall)}</span> <b class="score-old">`+
       `${finiteNumber(result.overall)}</b></div><span>→</span><div><span>${escapeHtml(labels.improved)}`+
       `</span> <b class="score-new">${finiteNumber(result.improvedOverall)}</b></div></div></section>` : '';
+    const speechSection = renderSpeechMetricsHtml(speechInfo?.speechMetrics,
+      speechInfo?.comparison, speechLabels, escapeHtml);
     return `<section class="coach-section"><h3 class="coach-title"><span>👏</span> `+
       `${escapeHtml(labels.summary)}</h3><p class="coach-summary">${escapeHtml(result.summary || '')}</p></section>`+
-      `${improvementSection}${grammarSection}<section class="coach-section rewritten-section">`+
+      `${speechSection}${improvementSection}${grammarSection}<section class="coach-section rewritten-section">`+
       `<div class="rewritten-heading"><h3 class="coach-title"><span>🧩</span> `+
       `${escapeHtml(rewrittenTitle)}</h3><div class="speech-actions">`+
       `<button type="button" data-speech-play>▶ ${escapeHtml(labels.listen)}</button>`+
@@ -93,7 +96,7 @@
       `${escapeHtml(result.rewritten || '')}</div></section>${scoresSection}`;
   }
   function renderHistoryDetailHtml(entry, options) {
-    const { labels, escapeHtml, finiteNumber = finite } = options;
+    const { labels, speechLabels, escapeHtml, finiteNumber = finite } = options;
     const metrics = entry.metrics || {};
     const scores = [[labels.overall, entry.score], [labels.structure, metrics.structure],
       [labels.detail, metrics.detail], [labels.fluency, metrics.fluency]];
@@ -101,7 +104,27 @@
       `${scores.map(([label, value]) => `<div class="report-score"><b>`+
       `${value == null ? '--' : finiteNumber(value, '--')}</b><span>${escapeHtml(label)}</span></div>`).join('')}`+
       `</div><h3>${escapeHtml(labels.yourAnswer)}</h3><div class="report-answer">`+
-      `${escapeHtml(entry.answer || labels.missingTranscript)}</div>`;
+      `${escapeHtml(entry.answer || labels.missingTranscript)}</div>`+
+      `${renderSpeechMetricsHtml(entry.speechMetrics, null, speechLabels, escapeHtml)}`;
+  }
+  function renderSpeechMetricsHtml(metrics, comparison, labels, escapeHtml) {
+    if (!metrics || !labels) return '';
+    const details = Object.entries(metrics.fillers || {}).filter(([, count]) => count > 0)
+      .map(([word, count]) => `${escapeHtml(word)}: ${count}`).join(', ') || '—';
+    const unit = metrics.rateUnit === 'characters-per-minute'
+      ? labels.charactersPerMinute : labels.wordsPerMinute;
+    const rate = metrics.rate == null ? '—' : `${metrics.rate} ${escapeHtml(unit)}`;
+    let change = '';
+    if (comparison?.fillerDifference > 0) change = labels.comparedFewer.replace('{count}', comparison.fillerDifference);
+    else if (comparison?.fillerDifference < 0) change = labels.comparedMore.replace('{count}', -comparison.fillerDifference);
+    else if (comparison?.fillerDifference === 0) change = labels.sameAsAverage;
+    const averageRate = comparison?.rateAverage == null ? ''
+      : `<p>${escapeHtml(labels.average)}: ${Math.round(comparison.rateAverage)} ${escapeHtml(unit)}</p>`;
+    return `<section class="coach-section speech-metrics"><h3>${escapeHtml(labels.title)}</h3>`+
+      `<p>${escapeHtml(labels.fillerTotal)}: ${metrics.fillerTotal}</p>`+
+      `<p>${escapeHtml(labels.fillerDetails)}: ${details}</p>`+
+      `<p>${escapeHtml(labels.rate)}: ${rate}</p>${averageRate}`+
+      `${change ? `<p>${escapeHtml(change)}</p>` : ''}</section>`;
   }
   function renderLegacyFeedbackHtml(metrics, options) {
     const { labels, escapeHtml } = options;

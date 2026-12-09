@@ -29,15 +29,29 @@
       hasQuestion: question.questions.length > 0 };
   }
   function createHistoryEntry({ id, date, completedAt, mode, language, title, topic,
-    question, answer, result }) {
-    return { id, date, completedAt, mode, language, title, topic, question, answer,
+    question, answer, result, speechMetrics }) {
+    const entry = { id, date, completedAt, mode, language, title, topic, question, answer,
       score: result.overall, metrics: { ...result, _historyId: id } };
+    if (speechMetrics) entry.speechMetrics = JSON.parse(JSON.stringify(speechMetrics));
+    return entry;
+  }
+  function createSpeechMetricsForAnswer({ recording, answer, language, transcriptionMode }, metrics) {
+    const rawText = recording.seconds > 0 ? recording.rawTranscript || answer : answer;
+    const source = recording.seconds > 0 ? recording.source ||
+      (transcriptionMode === 'api' ? 'api' : 'browser') : 'typed';
+    const counts = metrics?.countFillers(rawText, language);
+    const rate = source === 'typed' ? null : metrics?.speakingRate(rawText, recording.seconds,
+      language) || null;
+    const speech = counts ? { fillerTotal: counts.total, fillers: counts.fillers,
+      rate: rate?.rate ?? null, rateUnit: rate?.rateUnit || metrics.rateUnit(language),
+      durationSeconds: source === 'typed' ? null : recording.seconds, source } : null;
+    return { rawText, source, speech };
   }
   function createPracticeController({ document, coach, recorder, repository, renderReportHtml,
     renderHistoryHtml, renderLegacyFeedbackHtml, renderRawResponse, bindSpeech,
     normalizeResult, createReviewCardDraft, confirm,
     stats, refreshHistory, review, practiceScriptActions, getLanguage, activeTranscriptionMode,
-    updateCharCount, applyUiLanguage, makeId, localDateKey, now = () => new Date(),
+    updateCharCount, applyUiLanguage, makeId, localDateKey, speechMetrics, now = () => new Date(),
     requestAnimationFrame = callback => callback(), dailyGoal = 3, t, ui, toast }) {
     let practice = { mode: 'question', drafts: {
       question: { topic: '', questions: [], index: 0, text: '' },
@@ -199,6 +213,13 @@
         if (issue === 'title-required') $('#manuscriptTitleInput').focus();
         return;
       }
+      const language = getLanguage();
+      const speechData = createSpeechMetricsForAnswer({ recording, answer: text, language,
+        transcriptionMode: recording.seconds > 0 ? activeTranscriptionMode() : null }, speechMetrics);
+      const { speech } = speechData;
+      const previousHistory = repository.getSnapshot().history;
+      const speechComparison = speech && speechMetrics.compareToRecent
+        ? speechMetrics.compareToRecent(previousHistory, language, speech) : null;
       if (apiRecording) {
         recorder.pause();
         toast(ui('正在轉錄，完成後請再按一次分析',
@@ -233,13 +254,13 @@
       const title = practice.mode === 'manuscript' ? manuscriptTitle : practice.topic;
       const completedAt = now();
       const entry = createHistoryEntry({ id: historyId, date: localDateKey(completedAt),
-        completedAt: completedAt.toISOString(), mode: practice.mode, language: getLanguage(),
+        completedAt: completedAt.toISOString(), mode: practice.mode, language,
         title: practice.mode === 'manuscript' ? manuscriptTitle : '', topic: title,
         question: practice.mode === 'manuscript' ? ui('自由講稿', 'Free manuscript')
-          : practice.questions[practice.index], answer: text, result });
+          : practice.questions[practice.index], answer: text, result, speechMetrics: speech });
       practice.currentHistoryId = historyId;
       repository.addHistory(entry);
-      presentReport(entry.metrics);
+      presentReport(entry.metrics, $('#coachReport'), { speechMetrics: speech, comparison: speechComparison });
       $('#rawAgentResponse').textContent = result._rawResponse ||
         ui('目前使用內建教練，沒有外部 API 原始回覆。',
           'The built-in coach is active, so there is no external API response.');
@@ -250,12 +271,12 @@
       stats.renderCalendar();
       review.refreshBadge();
     }
-    function presentReport(result, container = $('#coachReport')) {
+    function presentReport(result, container = $('#coachReport'), speechInfo = null) {
       const normalized = normalizeResult(result);
       const saved = repository.getSnapshot();
       const addedIds = saved.reviewCards.filter(card => card.status !== 'trashed')
         .map(card => card.id);
-      container.innerHTML = renderReportHtml(normalized, addedIds);
+      container.innerHTML = renderReportHtml(normalized, addedIds, speechInfo);
       container.querySelectorAll('[data-review-index]').forEach(input => {
         input.onchange = () => toggleReviewCard(normalized, Number(input.dataset.reviewIndex), input);
       });
@@ -264,14 +285,21 @@
       return normalized;
     }
     function openHistoryDetail(index) {
-      const entry = repository.getSnapshot().history[index];
+      const history = repository.getSnapshot().history;
+      const entry = history[index];
       if (!entry) return;
       const metrics = { ...(entry.metrics || {}), _historyId: entry.id };
       $('#historyDetailTitle').textContent = entry.topic + ' · ' + entry.date;
-      $('#historyDetailContent').innerHTML = renderHistoryHtml(entry) +
+      const hasCoachReport = Boolean(metrics.summary || metrics.rewritten);
+      const detailEntry = hasCoachReport ? { ...entry, speechMetrics: undefined } : entry;
+      $('#historyDetailContent').innerHTML = renderHistoryHtml(detailEntry) +
         '<div id="historyCoachReport" class="coach-report"></div>';
       const target = $('#historyCoachReport');
-      if (metrics.summary || metrics.rewritten) presentReport(metrics, target);
+      if (hasCoachReport) {
+        const comparison = entry.speechMetrics && speechMetrics?.compareToRecent
+          ? speechMetrics.compareToRecent(history.slice(0, index), entry.language, entry.speechMetrics) : null;
+        presentReport(metrics, target, { speechMetrics: entry.speechMetrics, comparison });
+      }
       else target.innerHTML = renderLegacyFeedbackHtml(metrics);
       if (metrics._rawResponse) target.insertAdjacentHTML('beforeend', renderRawResponse(metrics._rawResponse));
       $('#historyDialog').showModal();
@@ -358,5 +386,6 @@
       presentReport, openHistoryDetail, toggleReviewCard,
       getMode: () => practice.mode, getCurrentHistoryId: () => practice.currentHistoryId || null };
   }
-  return { validateAnalysis, switchPracticeDraft, createHistoryEntry, createPracticeController };
+  return { validateAnalysis, switchPracticeDraft, createHistoryEntry, createSpeechMetricsForAnswer,
+    createPracticeController };
 });

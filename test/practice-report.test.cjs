@@ -44,3 +44,21 @@ test('history detail renderer escapes saved text and keeps score fallback', () =
   assert.match(html, /<b>--<\/b>/);
   assert.doesNotMatch(html, /<svg|<b>Answer/);
 });
+
+test('analysis report and history detail render safe speech metrics with a personal comparison', () => {
+  const speechLabels = { title: 'Speech metrics', fillerTotal: 'Fillers', fillerDetails: 'Words',
+    rate: 'Speaking rate', charactersPerMinute: 'characters/min', wordsPerMinute: 'words/min',
+    comparedFewer: 'Fewer by {count}', comparedMore: 'More by {count}', sameAsAverage: 'Same as average',
+    average: 'Personal average' };
+  const speechInfo = { speechMetrics: { fillerTotal: 3, fillers: { um: 2, '<img>': 1 },
+    rate: 120, rateUnit: 'words-per-minute' }, comparison: { fillerDifference: 2, rateAverage: 100 } };
+  const report = renderCoachReportHtml({ summary: 'Summary' }, { labels, speechLabels,
+    speechInfo, addedIds: [], escapeHtml });
+  assert.match(report, /Fewer by 2/);
+  assert.match(report, /um: 2/);
+  assert.match(report, /&lt;img&gt;: 1/);
+  const detail = renderHistoryDetailHtml({ question: 'Q', answer: 'A', score: 80,
+    speechMetrics: speechInfo.speechMetrics }, { labels, speechLabels, escapeHtml });
+  assert.match(detail, /Speech metrics/);
+  assert.match(detail, /120 words\/min/);
+});

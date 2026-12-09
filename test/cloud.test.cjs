@@ -453,3 +453,16 @@ test('cloud unconfigured adapter never uploads or changes locally committed stor
   assert.deepEqual(JSON.parse(env.localStorage.getItem(DATA_KEY)), payload('committed'));
   assert.deepEqual(uploaded(env), []);
 });
+
+test('cloud push and restore preserve optional speech metrics on history entries', async () => {
+  const speechMetrics = { fillerTotal: 2, fillers: { um: 2 }, rate: 120,
+    rateUnit: 'words-per-minute', durationSeconds: 30, source: 'api' };
+  const practice = { version: 5, history: [{ id: 'one', date: '2026-11-10', answer: 'um words',
+    speechMetrics }], reviewCards: [], reviewEvents: [], scripts: [], apiUsage: [] };
+  const env = await loadCloud({ local: { [DATA_KEY]: JSON.stringify(practice) } });
+  await env.click('enableCloudButton');
+  assert.deepEqual(uploaded(env).at(-1).history[0].speechMetrics, speechMetrics);
+  env.state.remote = { payload: practice, updated_at: '2099-01-01T00:00:00Z' };
+  env.poll(); await tick();
+  assert.deepEqual(env.repository.getSnapshot().history[0].speechMetrics, speechMetrics);
+});

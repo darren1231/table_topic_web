@@ -10,6 +10,17 @@ test('pure prompt builders select response language and include the practice con
   assert.match(CoachSystem.buildPolishPrompt('原始 transcript'), /原始 transcript/);
 });
 
+test('transcript polishing prompt matches the established cleanup instructions', () => {
+  const prompt = CoachSystem.buildPolishPrompt('um, I think so');
+  assert.equal(prompt.split('\n\nRAW TRANSCRIPT:')[0], [
+    'This is a raw multilingual speech-to-text transcript. Return only the cleaned transcript.',
+    'Add natural punctuation and paragraph breaks and correct only obvious recognition errors or repeated fragments.',
+    'Preserve the language of every phrase exactly: never translate Chinese into English or English into Chinese.',
+    'If the speaker switches languages within a sentence, keep that mixed-language structure.',
+    'Do not add ideas, remove meaning, summarize, or change the speaker\'s style.'
+  ].join('\n'));
+});
+
 test('language drift detects dropped Chinese or English while allowing balanced output', () => {
   assert.equal(CoachSystem.detectLanguageDrift('中文測試語句 Chinese words', 'Only English wording'), true);
   assert.equal(CoachSystem.detectLanguageDrift('A sufficiently long English transcript', '短句'), true);

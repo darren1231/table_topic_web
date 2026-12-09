@@ -117,6 +117,19 @@ test('trend SVG calculation is pure, escapes labels and restricts series classes
   assert.ok(safe.includes('class="chart-series series-overall"'));
 });
 
+test('trend SVG scales its axis for speech rates above the score range', () => {
+  const svg = api().trendSvg([{ date: '2026-11-01', rate: 180 }], [{
+    label: 'Speech rate', className: 'series-speech-rate', value: entry => entry.rate
+  }], { maxValue: 200 });
+  assert.match(svg, /series-speech-rate/);
+  assert.match(svg, /<text[^>]*>200<\/text>/);
+});
+
+test('speech metric axes start at zero and scale independently for low and high values', () => {
+  assert.deepEqual(api().trendScale([4]), { maxValue: 4, ticks: [0, 1, 2, 3, 4] });
+  assert.deepEqual(api().trendScale([120]), { maxValue: 200, ticks: [0, 50, 100, 150, 200] });
+});
+
 test('app adapters read current history and current filter state after changes', () => {
   const b = app({ signedIn: false, now: '2026-11-10T04:00:00Z' });
   b.mutate(`saved.history = ${JSON.stringify(history)};`);
