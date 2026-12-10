@@ -259,7 +259,7 @@
         question: practice.mode === 'manuscript' ? ui('自由講稿', 'Free manuscript')
           : practice.questions[practice.index], answer: text, result, speechMetrics: speech });
       practice.currentHistoryId = historyId;
-      repository.addAnalysisHistory(entry, completedAt.getTime());
+      repository.addHistory(entry);
       presentReport(entry.metrics, $('#coachReport'), { speechMetrics: speech, comparison: speechComparison });
       $('#rawAgentResponse').textContent = result._rawResponse ||
         ui('目前使用內建教練，沒有外部 API 原始回覆。',
@@ -323,10 +323,12 @@
         const history = saved.history.find(item => item.id === historyId);
         const createdAt = now().toISOString();
         const outcome = repository.addReviewCard(createReviewCardDraft({
-          id, language: history?.language || getLanguage(), topic: history?.topic || '',
+          id, sourceType: 'practice', language: history?.language || getLanguage(), topic: history?.topic || '',
           question: history?.question || '', label: pair.label || '',
           before: pair.before || '', after: pair.after || '',
-          extra: { sourceHistoryId: historyId, comparisonIndex: index,
+          extra: { sourceHistoryId: historyId,
+            ...(String(index).startsWith('grammar:') ? { grammarIndex: Number(String(index).slice(8)) }
+              : { comparisonIndex: Number(index) }),
             isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
             grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
             grammarExample: pair.grammarExample || '', tags: [], createdAt, updatedAt: createdAt,

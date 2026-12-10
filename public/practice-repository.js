@@ -84,23 +84,6 @@
         const value = clone(entry); checkEntry('history', value);
         change('history', next => { next.history.unshift(value); });
       },
-      addAnalysisHistory(entry, now = Date.now()) {
-        const value = clone(entry); checkEntry('history', value);
-        const drafts = reviewCards.cardsFromAnalysis(value.metrics || {}, value, now, root.reviewCards);
-        drafts.forEach(card => checkEntry('reviewCards', card));
-        return changeMany(['history', 'reviewCards'], next => {
-          next.history.unshift(value); next.reviewCards.push(...drafts);
-          return { status: 'added', history: value, cards: drafts };
-        });
-      },
-      queueAnalysisCards(result, history, now = Date.now()) {
-        const drafts = reviewCards.cardsFromAnalysis(result, history, now, root.reviewCards);
-        drafts.forEach(card => checkEntry('reviewCards', card));
-        return change('reviewCards', next => {
-          next.reviewCards.push(...drafts);
-          return { status: drafts.length ? 'added' : 'unchanged', cards: drafts };
-        });
-      },
       setNewCardsPerDay(value) {
         if (!Number.isInteger(value) || value < 0 || value > 200) throw new TypeError('Invalid daily card limit');
         return change('reviewSettings', next => {

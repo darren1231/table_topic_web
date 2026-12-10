@@ -144,21 +144,15 @@ test('schema upgrades all legacy statuses without changing due dates and is idem
   assert.equal(api.reviewCounts(cards, { now, newCardsPerDay: 0 }).review, 1);
 });
 
-test('analysis creates comparison and incorrect grammar queue cards once, respecting trashed cards', () => {
-  const result = { comparisons: [0, 1, 2].map(i => ({ label: `Sentence ${i}`, before: `Before ${i}`, after: `After ${i}` })),
-    grammarCorrections: [{ original: 'I is', corrected: 'I am', isCorrect: false }, { original: 'I am', corrected: 'I am', isCorrect: true }] };
-  const history = { id: 'practice-one', topic: 'Gardens', language: 'en-US', question: 'Why gardens?' };
-  const cards = api.cardsFromAnalysis(result, history, now);
-  assert.deepEqual(ids(cards), ['practice-one:0', 'practice-one:1', 'practice-one:2', 'practice-one:grammar:0']);
-  for (const card of cards) {
-    assert.equal(card.introducedAt, null); assert.equal(card.dueAt, null); assert.equal(card.status, 'active');
-    assert.equal(card.sourceHistoryId, history.id); assert.equal(card.topic, history.topic);
-  }
-  cards[0].status = 'trashed';
-  assert.deepEqual(api.cardsFromAnalysis(result, history, now, cards), []);
-  cards[0].tags.push('one-card-only');
-  assert.deepEqual(cards[1].tags, []);
-  assert.equal(result.comparisons.length, 3);
+test('analysis offers comparison and incorrect grammar choices with stable IDs without creating cards', () => {
+  const result = { comparisons: [{ before: 'old', after: 'new' }], grammarCorrections: [
+    { original: 'I is', corrected: 'I am', isCorrect: false }, { original: 'I am', corrected: 'I am', isCorrect: true }] };
+  const before = structuredClone(result);
+  const choices = api.analysisPairs(result);
+  assert.deepEqual(choices.map(pair => pair.reviewIndex), ['0', 'grammar:0']);
+  assert.equal(choices[1].before, 'I is');
+  assert.equal(choices[1].after, 'I am');
+  assert.deepEqual(result, before);
 });
 
 test('first-review quota follows device-local midnight in Asia/Taipei', () => {

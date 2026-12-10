@@ -325,7 +325,7 @@ practiceController = PracticeController.createPracticeController({
   },
   repository: {
     getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
-    addAnalysisHistory: (...args) => practiceRepository.addAnalysisHistory(...args),
+    addHistory: entry => practiceRepository.addHistory(entry),
     addReviewCard: card => practiceRepository.addReviewCard(card)
   },
   speechMetrics: SpeechMetrics,

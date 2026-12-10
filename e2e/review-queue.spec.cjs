@@ -3,12 +3,22 @@ const { answer, prepare, complete } = require('./flows.cjs');
 
 test.beforeEach(async ({ guestPage }) => prepare(guestPage));
 
-async function sixCards(page) {
+async function selectReportCards(page) {
+  for (const input of await page.locator('#coachReport [data-review-index]').all()) await input.check();
+}
+
+async function completeWithCards(page) {
   await complete(page);
+  await selectReportCards(page);
+}
+
+async function sixCards(page) {
+  await completeWithCards(page);
   await page.locator('#nextButton').click();
   await page.locator('#transcript').fill(answer);
   await page.locator('#analyzeButton').click();
   await expect(page.locator('#historyList .history-item')).toHaveCount(2);
+  await selectReportCards(page);
 }
 
 async function rateFirst(page) {
@@ -16,14 +26,17 @@ async function rateFirst(page) {
   await page.locator('[data-rating="good"]').click();
 }
 
-test('analysis queues all cards, defaults to checked and respects deselection and restoration', async ({ guestPage: page }) => {
+test('analysis leaves zero queued cards; manual selection adds, removes and restores without duplication', async ({ guestPage: page }) => {
   await complete(page);
-  await expect(page.locator('#coachReport [data-review-index]:checked')).toHaveCount(3);
-  await expect(page.locator('#dueReviewCount')).toHaveText('3');
-  await page.locator('#coachReport [data-review-index]').first().uncheck();
-  await expect(page.locator('#dueReviewCount')).toHaveText('2');
+  await expect(page.locator('#coachReport [data-review-index]:checked')).toHaveCount(0);
+  await expect(page.locator('#dueReviewCount')).toHaveText('0');
   await page.locator('#coachReport [data-review-index]').first().check();
-  await expect(page.locator('#dueReviewCount')).toHaveText('3');
+  await expect(page.locator('#dueReviewCount')).toHaveText('1');
+  await page.locator('#coachReport [data-review-index]').first().uncheck();
+  await expect(page.locator('#dueReviewCount')).toHaveText('0');
+  await page.locator('#coachReport [data-review-index]').first().check();
+  await expect(page.locator('#dueReviewCount')).toHaveText('1');
+  await selectReportCards(page);
   await page.locator('#reviewNavButton').click();
   await expect(page.locator('#reviewCountNew')).toHaveText('3');
   await expect(page.locator('#reviewCountDue')).toHaveText('0');
@@ -71,7 +84,7 @@ test('five days without reviewing keep the same queue front and do not accumulat
 });
 
 test('language counts distinguish selected and all languages while badges remain global', async ({ guestPage: page }) => {
-  await complete(page);
+  await completeWithCards(page);
   await page.locator('#reviewNavButton').click();
   await page.locator('#reviewLanguageFilter [data-language="zh-TW"]').click();
   await expect(page.locator('#reviewCountNew')).toHaveText('0');
@@ -105,7 +118,7 @@ test('bulk scheduling removes a new card from the queue without consuming a dail
 });
 
 test('individual library archive keeps the badges and queue counts synchronized', async ({ guestPage: page }) => {
-  await complete(page);
+  await completeWithCards(page);
   await page.locator('#reviewNavButton').click();
   await page.locator('[data-library-toggle-status]').first().click();
   await expect(page.locator('#reviewCountNew')).toHaveText('2');
@@ -113,7 +126,7 @@ test('individual library archive keeps the badges and queue counts synchronized'
   await expect(page.locator('#homeDueReviewCount')).toHaveText('2');
 });
 test('editing queued text keeps it queued and assigning a date schedules without quota use', async ({ guestPage: page }) => {
-  await complete(page);
+  await completeWithCards(page);
   await page.locator('#reviewNavButton').click();
   await page.locator('[data-library-edit]').first().click();
   await expect(page.locator('#libraryEditDueAt')).toHaveValue('');

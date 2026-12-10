@@ -62,22 +62,6 @@
         grammarIssue: pair.issue || '', grammarExplanation: pair.explanation || '',
         grammarRule: pair.rule || '', grammarExample: pair.example || '', isGrammarCorrect: false }])];
   }
-  function cardsFromAnalysis(result, history, now, existing = []) {
-    const createdAt = new Date(now).toISOString();
-    return analysisPairs(result).filter(pair => pair.before?.trim() && pair.after?.trim())
-      .filter(pair => !existing.some(card => card.id === `${history.id}:${pair.reviewIndex}`))
-      .map(pair => createCardDraft({ id: `${history.id}:${pair.reviewIndex}`, sourceType: 'practice',
-        language: history.language, topic: history.topic || '', question: history.question || '',
-        label: pair.label || '', before: pair.before, after: pair.after,
-        extra: { sourceHistoryId: history.id,
-          ...(pair.reviewIndex.startsWith('grammar:') ? { grammarIndex: Number(pair.reviewIndex.slice(8)) }
-            : { comparisonIndex: Number(pair.reviewIndex) }), tags: [], createdAt, updatedAt: createdAt,
-          introducedAt: null, dueAt: null, intervalDays: 0, easeFactor: 2.3, repetitions: 0, lapses: 0,
-          lastRating: null, lastReviewedAt: null, status: 'active',
-          isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
-          grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
-          grammarExample: pair.grammarExample || '' } }));
-  }
   function cardMastery(card){return Math.max(0,Math.min(100,Math.round(Math.min(1,(card.repetitions||0)/6)*70+Math.min(1,(card.intervalDays||0)/30)*30)));}
   function filteredLibraryCards(reviewCards, filters) {
     const { reviewLanguage, libraryStatus, librarySearch, libraryDateFrom,
@@ -155,7 +139,7 @@
       return { ...card, dueAt, updatedAt };
     });
   }
-  return { cardsFromAnalysis, analysisPairs, todaysNewCards, buildReviewQueue, reviewCounts,
+  return { analysisPairs, todaysNewCards, buildReviewQueue, reviewCounts,
     markIntroduced, validLimit, createCardDraft, dueCards, cardMastery, filteredLibraryCards, reviewStatusLabel,
     rateReview, bulkSetStatus, bulkSetDueDate };
 });

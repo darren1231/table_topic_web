@@ -43,27 +43,23 @@ test('legacy migration preserves due state, validates queue backup and defaults 
   assert.equal(data.validatePractice({ ...saved, reviewSettings: { newCardsPerDay: 201 } }), false);
   assert.equal(data.validatePractice({ ...saved, reviewCards: [{ ...saved.reviewCards[1], introducedAt: 'invalid' }] }), false);
 });
-test('analysis queues comparison and incorrect grammar drafts once and preserves cancellations on retry', () => {
+test('manual card addition fails without publishing and duplicate selection never restores trash implicitly', () => {
   const { create } = require('../public/practice-repository.js');
-  const result = { comparisons: [{ before: 'old', after: 'new' }], grammarCorrections: [
-    { original: 'I is', corrected: 'I am', isCorrect: false }, { original: 'ok', corrected: 'ok', isCorrect: true }] };
-  const history = { id: 'h', language: 'en-US', topic: 'Talk', question: 'Why?' };
-  const before = structuredClone(result);
-  const drafts = api.cardsFromAnalysis(result, history, now);
-  assert.deepEqual(drafts.map(card => card.id), ['h:0', 'h:grammar:0']);
-  assert.equal(drafts[0].introducedAt, null); assert.equal(drafts[0].dueAt, null);
-  assert.deepEqual(result, before);
-  let fail = false;
-  const repository = create({ load: () => ({ history: [] }), write: () => { if (fail) throw Error('quota'); } });
-  fail = true;
-  assert.throws(() => repository.queueAnalysisCards(result, history, now), /quota/);
+  const draft = api.createCardDraft({ id: 'h:0', sourceType: 'practice', language: 'en-US',
+    before: 'old', after: 'new', extra: { status: 'active', introducedAt: null, dueAt: null } });
+  let fail = true, syncs = 0;
+  const repository = create({ load: () => ({ history: [] }), write() { if (fail) throw Error('quota'); },
+    scheduleSync: () => syncs++ });
+  assert.throws(() => repository.addReviewCard(draft), /quota/);
   assert.equal(repository.getSnapshot().reviewCards.length, 0);
+  assert.equal(syncs, 0);
   fail = false;
-  repository.queueAnalysisCards(result, history, now);
+  assert.equal(repository.addReviewCard(draft).status, 'added');
   repository.trashCards(['h:0']);
-  repository.queueAnalysisCards(result, history, now);
-  assert.equal(repository.getSnapshot().reviewCards.length, 2);
-  assert.equal(repository.getSnapshot().reviewCards[0].status, 'trashed');
+  assert.equal(repository.addReviewCard(draft).status, 'trashed');
+  repository.restoreCards(['h:0']);
+  assert.equal(repository.getSnapshot().reviewCards.length, 1);
+  assert.equal(repository.getSnapshot().reviewCards[0].status, 'active');
 });
 test('rating and bulk scheduling return new values without changing caller data', () => {
   const card = { ...queued[0], repetitions: 4, intervalDays: 7 };
@@ -102,20 +98,20 @@ test('queue cards and zero daily settings survive validated backup and repositor
   }
   assert.equal(repository.getSnapshot().reviewSettings.newCardsPerDay, 0);
 });
-test('analysis history and automatic cards commit together or remain unchanged on storage failure', () => {
+test('saving analysis history creates no cards and retains failure consistency', () => {
   const { create } = require('../public/practice-repository.js');
   let fail = true, syncs = 0;
   const repository = create({ load: () => ({ history: [] }), write() { if (fail) throw Error('quota'); },
     scheduleSync: () => syncs++ });
   const entry = { id: 'analysis', language: 'en-US', metrics: { comparisons: [{ before: 'a', after: 'b' }] } };
-  assert.throws(() => repository.addAnalysisHistory(entry, now), /quota/);
+  assert.throws(() => repository.addHistory(entry), /quota/);
   assert.equal(repository.getSnapshot().history.length, 0);
   assert.equal(repository.getSnapshot().reviewCards.length, 0);
   assert.equal(syncs, 0);
   fail = false;
-  repository.addAnalysisHistory(entry, now);
+  repository.addHistory(entry);
   assert.equal(repository.getSnapshot().history.length, 1);
-  assert.equal(repository.getSnapshot().reviewCards.length, 1);
+  assert.equal(repository.getSnapshot().reviewCards.length, 0);
   assert.equal(syncs, 1);
 });
 test('explicit editor scheduling introduces a queued card without using a first-rating slot', () => {

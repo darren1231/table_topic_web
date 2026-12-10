@@ -380,7 +380,7 @@ test('daily setting failure restores displayed and published values without sche
 });
 test('grammar queue controls retain stable IDs and explicit cancellation through report rerenders', () => {
   const b = reviewApp([]);
-  b.run(`practiceRepository.addAnalysisHistory({ id: 'grammar-history', language: 'en-US', metrics: {
+  b.run(`practiceRepository.addHistory({ id: 'grammar-history', language: 'en-US', metrics: {
     _historyId: 'grammar-history', comparisons: [{ before: 'old', after: 'new', grammarIssue: 'word choice' }],
     grammarCorrections: [{ original: 'I is', corrected: 'I am', isCorrect: false },
       { original: 'Fine', corrected: 'Fine', isCorrect: true }] } }, Date.now());`);
@@ -388,7 +388,11 @@ test('grammar queue controls retain stable IDs and explicit cancellation through
   const grammar = b.get('#coachReport').querySelectorAll('[data-review-index]')
     .find(input => input.dataset.reviewIndex === 'grammar:0');
   assert.ok(grammar);
-  assert.equal(grammar.checked, true);
+  assert.equal(Boolean(grammar.checked), false);
+  assert.equal(b.saved().reviewCards.length, 0);
+  grammar.checked = true; grammar.onchange();
+  assert.equal(b.saved().reviewCards[0].introducedAt, null);
+  assert.equal(b.saved().reviewCards[0].dueAt, null);
   grammar.checked = false; grammar.onchange();
   assert.equal(b.saved().reviewCards.find(card => card.id.endsWith('grammar:0')).status, 'trashed');
   b.run('practiceController.presentReport(JSON.parse(JSON.stringify(saved.history[0].metrics)));');
@@ -397,7 +401,7 @@ test('grammar queue controls retain stable IDs and explicit cancellation through
   assert.equal(Boolean(rerendered.checked), false);
   rerendered.checked = true; rerendered.onchange();
   assert.equal(b.saved().reviewCards.find(card => card.id.endsWith('grammar:0')).status, 'active');
-  assert.equal(b.saved().reviewCards.length, 2);
+  assert.equal(b.saved().reviewCards.length, 1);
 });
 test('editing a queued sentence preserves its queue state until a date is explicitly assigned', () => {
   const b = reviewApp([{ id: 'queued-edit', language: 'en-US', status: 'active',
