@@ -3,6 +3,8 @@ const { test } = require('node:test');
 
 require('./coach-result-utils.test.cjs');
 require('./speech-utils.test.cjs');
+require('./speech-controller.test.cjs');
+require('./practice-report.test.cjs');
 require('./speech-metrics.test.cjs');
 require('./ai-usage.test.cjs');
 require('./signing.test.cjs');

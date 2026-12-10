@@ -11,9 +11,11 @@ function makeNode() {
 function setup(sharedWakeLock) {
   const controls = makeNode(), play = makeNode(), stop = makeNode();
   const voice = makeNode(), rate = makeNode(), article = makeNode();
+  const advicePlay = makeNode(), adviceStop = makeNode();
   article.textContent = 'First sentence. Second sentence.';
   controls.querySelector = selector => selector === '[data-speech-play]' ? play : stop;
   const container = { querySelector: selector => ({
+    '[data-advice-play]': advicePlay, '[data-advice-stop]': adviceStop,
     '.speech-actions': controls, '[data-speech-voice]': voice,
     '[data-speech-rate]': rate, '.rewritten-speech': article
   })[selector] || null };
@@ -29,14 +31,15 @@ function setup(sharedWakeLock) {
   const wakeLock = sharedWakeLock || { calls: [], acquire(owner) { this.calls.push(['acquire', owner]); },
     release(owner) { this.calls.push(['release', owner]); } };
   class Utterance { constructor(text) { this.text = text; } }
+  const document = Object.assign(new EventTarget(), { createElement: makeNode, defaultView: new EventTarget() });
   const controller = SpeechController.createSpeechController({ speechSynthesis: synthesis,
-    SpeechSynthesisUtterance: Utterance, SpeechUtils, document: { createElement: makeNode },
+    SpeechSynthesisUtterance: Utterance, SpeechUtils, document,
     readSettings: () => ({ ...settings }), writeSettings: next => { settings = next; writes.push(next); },
     getLocale: () => 'en-US', wakeLock, t: key => key, ui: (_zh, en) => en, toast() {},
     setTimeout(callback) { const id = ++timerId; timers.set(id, callback); return id; },
     clearTimeout(id) { timers.delete(id); } });
-  return { controller, container, controls, play, stop, voice, rate, synthesis, timers,
-    writes, wakeLock, settings: () => settings, voicesChanged: () => voicesChanged };
+  return { controller, container, controls, play, stop, voice, rate, synthesis, timers, advicePlay, adviceStop,
+    document, writes, wakeLock, settings: () => settings, voicesChanged: () => voicesChanged };
 }
 
 test('playback pauses, resumes and advances through queued speech chunks', () => {
@@ -125,4 +128,161 @@ test('speech playback and recording keep independent leases on one shared manage
   f.stop.onclick();
   assert.equal(sharedWakeLock.getStatus(), 'idle');
   assert.equal(lock.released, true);
+});
+
+function flushOne(f) {
+  const [id, callback] = [...f.timers][0];
+  f.timers.delete(id); callback();
+}
+test('advice follows text order and releases its shared speech lease on completion', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Summary.', 'Improve.'] });
+  f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken[0].text, 'Summary.');
+  assert.equal(f.adviceStop.disabled, false);
+  f.synthesis.spoken[0].onend(); flushOne(f);
+  assert.equal(f.synthesis.spoken[1].text, 'Improve.');
+  f.synthesis.spoken[1].onend(); flushOne(f);
+  assert.equal(f.adviceStop.disabled, true);
+  assert.deepEqual(f.wakeLock.calls, [['acquire', 'speech'], ['release', 'speech']]);
+});
+test('advice and manuscript replace each other, release before reacquire and reject old callbacks', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.play.onclick(); const manuscript = f.synthesis.spoken.at(-1);
+  f.advicePlay.onclick(); const advice = f.synthesis.spoken.at(-1);
+  manuscript.onend(); manuscript.onerror({ error: 'interrupted' });
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.synthesis.spoken.at(-1).text, 'Advice.');
+  f.play.onclick();
+  advice.onend(); advice.onerror({ error: 'network' });
+  assert.equal(f.synthesis.spoken.at(-1).text, 'Manuscript.');
+  assert.equal(f.timers.size, 0);
+  assert.deepEqual(f.wakeLock.calls, [['acquire', 'speech'], ['release', 'speech'],
+    ['acquire', 'speech'], ['release', 'speech'], ['acquire', 'speech']]);
+  f.stop.onclick();
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+});
+for (const error of ['network', 'canceled', 'interrupted']) {
+  test(`advice ${error} error releases the lease and discards pending work`, () => {
+    const f = setup();
+    f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['First.', 'Second.'] });
+    f.advicePlay.onclick(); const utterance = f.synthesis.spoken[0];
+    utterance.onerror({ error }); utterance.onend();
+    assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+    assert.equal(f.adviceStop.disabled, true);
+    assert.equal(f.synthesis.spoken.length, 1);
+    assert.equal(f.timers.size, 0);
+  });
+}
+test('a duplicate error from a completed advice chunk cannot stop the following chunk', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['First.', 'Second.'] });
+  f.advicePlay.onclick(); const first = f.synthesis.spoken[0];
+  first.onend(); flushOne(f); first.onerror({ error: 'network' });
+  assert.equal(f.adviceStop.disabled, false);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'acquire');
+});
+
+test('repeat bind installs one handler; dispose removes every bound report and can rebind', () => {
+  const f = setup();
+  const options = { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] };
+  f.controller.bind(f.container, options); f.controller.bind(f.container, options);
+  f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken.length, 1);
+  const stale = f.synthesis.spoken[0];
+  f.controller.dispose(); f.controller.dispose(); stale.onend();
+  assert.equal(f.advicePlay.onclick, null);
+  assert.equal(f.adviceStop.onclick, null);
+  assert.equal(f.play.onclick, null);
+  assert.equal(f.rate.onchange, null);
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  f.controller.bind(f.container, options); f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken.length, 2);
+  f.controller.dispose();
+});
+test('hiding the page or leaving its document releases speech and discards old results', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['First.', 'Second.'] });
+  f.advicePlay.onclick(); const stale = f.synthesis.spoken[0];
+  f.document.visibilityState = 'hidden'; f.document.dispatchEvent(new Event('visibilitychange'));
+  stale.onend();
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  assert.equal(f.timers.size, 0);
+  f.document.visibilityState = 'visible'; f.advicePlay.onclick();
+  f.document.defaultView.dispatchEvent(new Event('pagehide'));
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  f.controller.dispose();
+  const calls = f.synthesis.cancels;
+  f.document.defaultView.dispatchEvent(new Event('pagehide'));
+  assert.equal(f.synthesis.cancels, calls);
+});
+test('advice shares the selected rate and matching voice; a synchronous engine failure releases its lease', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.rate.value = '1.1'; f.voice.value = 'en';
+  f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken[0].voice.voiceURI, 'en');
+  assert.equal(f.synthesis.spoken[0].rate, 1.1 * .95);
+  f.adviceStop.onclick();
+  f.synthesis.speak = () => { throw new Error('engine unavailable'); };
+  f.advicePlay.onclick();
+  assert.equal(f.adviceStop.disabled, true);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+});
+test('closing a bound history dialog stops only its active playback and removes the listener on dispose', () => {
+  const f = setup(), dialog = new EventTarget();
+  f.container.closest = () => dialog;
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.advicePlay.onclick(); dialog.dispatchEvent(new Event('close'));
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  f.controller.dispose(); const cancels = f.synthesis.cancels;
+  dialog.dispatchEvent(new Event('close'));
+  assert.equal(f.synthesis.cancels, cancels);
+});
+test('repeated stop preserves the advice label after its session has ended', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.advicePlay.onclick(); f.adviceStop.onclick();
+  const label = f.advicePlay.textContent;
+  f.controller.stopAll();
+  assert.equal(f.advicePlay.textContent, label);
+});
+test('dispose removes handlers from both main and history report bindings', () => {
+  const f = setup(), history = setup();
+  const options = { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] };
+  f.controller.bind(f.container, options); f.advicePlay.onclick();
+  f.controller.bind(history.container, options);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  history.advicePlay.onclick();
+  f.controller.dispose();
+  for (const report of [f, history]) {
+    assert.equal(report.play.onclick, null);
+    assert.equal(report.advicePlay.onclick, null);
+    assert.equal(report.voice.onchange, null);
+  }
+});
+test('a previously queued advice timer cannot speak after stopping', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['First.', 'Second.'] });
+  f.advicePlay.onclick(); f.synthesis.spoken[0].onend();
+  const pending = [...f.timers.values()][0];
+  f.adviceStop.onclick(); pending();
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.synthesis.spoken.length, 1);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+});
+test('Arabic advice uses an Arabic voice before returning to the selected English voice', () => {
+  const f = setup();
+  f.synthesis.getVoices = () => [{ voiceURI: 'en', lang: 'en-US', name: 'English' },
+    { voiceURI: 'ar', lang: 'ar-SA', name: 'Arabic' }];
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['مرحبا English'] });
+  f.voice.value = 'en'; f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken[0].lang, 'ar');
+  assert.equal(f.synthesis.spoken[0].voice.voiceURI, 'ar');
+  f.synthesis.spoken[0].onend(); flushOne(f);
+  assert.equal(f.synthesis.spoken[1].lang, 'en-US');
+  assert.equal(f.synthesis.spoken[1].voice.voiceURI, 'en');
+  f.controller.dispose();
 });

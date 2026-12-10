@@ -342,8 +342,9 @@ practiceController = PracticeController.createPracticeController({
   }),
   renderRawResponse: value => '<details class="raw-agent-response">' +
     '<summary>查看 Agent 的完整原始回覆</summary><pre>' + escapeHtml(value) + '</pre></details>',
-  bindSpeech: (container, result) => speechController.bind(container, {
-    text: result.rewritten || '', language: CONFIG.languages[state.language] ? state.language : 'en-US'
+  buildAdviceTexts: PracticeReport.adviceTexts,
+  bindSpeech: (container, result, adviceTexts) => speechController.bind(container, {
+    adviceTexts, text: result.rewritten || '', language: CONFIG.languages[state.language] ? state.language : 'en-US'
   }),
   normalizeResult: normalizeCoachResult,
   createReviewCardDraft: draft => ReviewCards.createCardDraft(draft),
@@ -845,6 +846,7 @@ function init() {
   navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
     allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
     hasPendingAuthCallback, onLeave: view => {
+      speechController.stopAll();
       if (view === 'translate') translateController?.invalidate();
     } });
   document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=e=>{e.preventDefault();navigationController.navigate(b.dataset.nav);});

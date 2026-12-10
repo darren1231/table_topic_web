@@ -14,6 +14,9 @@
       after: ui('改後', 'After'), grammarCorrect: 'Grammar correct', grammarNote: 'Grammar note',
       originalNote: '原稿說明', improvedNote: '改後說明', summary: '教練總評',
       improvements: '逐點改進', comparisons: '原句與優化句對照', rewritten: '改進後的完整 1–2 分鐘稿',
+      advicePlay: ui('播放全部建議', 'Play all advice'),
+      adviceNote: ui('依序朗讀總評、改進重點與句子對照；完整稿另行播放。',
+        'Reads the summary, improvements, and sentence comparisons in order. Play the complete manuscript separately.'),
       listen: ui('聆聽文章', 'Listen'), stop: ui('停止', 'Stop'), voice: ui('語音', 'Voice'),
       chooseVoice: ui('選擇朗讀語音', 'Choose reading voice'),
       defaultVoice: ui('裝置預設語音', 'Device default'), speed: ui('速度', 'Speed'),
@@ -25,6 +28,15 @@
       yourAnswer: '你的回答', missingTranscript: '舊紀錄沒有保存逐字稿',
       strength: '做得好的地方', improve: '改善方式', missingFeedback: '舊紀錄沒有保存這項回饋'
     };
+  }
+  function adviceTexts(result) {
+    const texts = [result.summary];
+    for (const item of result.improvements || []) texts.push(item.title, item.detail);
+    for (const item of ReviewCards.analysisPairs(result)) {
+      texts.push(item.before, item.after, item.grammarIssue, item.grammarExplanation,
+        item.grammarRule, item.grammarExample);
+    }
+    return texts.filter(text => typeof text === 'string' && text.trim()).map(text => text.trim());
   }
   function renderCoachReportHtml(result, options) {
     const { addedIds = [], labels, speechLabels, speechInfo, escapeHtml,
@@ -80,8 +92,12 @@
       `</span> <b class="score-new">${finiteNumber(result.improvedOverall)}</b></div></div></section>` : '';
     const speechSection = renderSpeechMetricsHtml(speechInfo?.speechMetrics,
       speechInfo?.comparison, speechLabels, escapeHtml);
-    return `<section class="coach-section"><h3 class="coach-title"><span>👏</span> `+
-      `${escapeHtml(labels.summary)}</h3><p class="coach-summary">${escapeHtml(result.summary || '')}</p></section>`+
+    return `<section class="coach-section"><div class="advice-heading"><h3 class="coach-title"><span>👏</span> `+
+      `${escapeHtml(labels.summary)}</h3><div class="advice-actions">`+
+      `<button type="button" data-advice-play>▶ ${escapeHtml(labels.advicePlay)}</button>`+
+      `<button type="button" data-advice-stop disabled>■ ${escapeHtml(labels.stop)}</button></div></div>`+
+      `<p class="speech-note">${escapeHtml(labels.adviceNote)}</p>`+
+      `<p class="coach-summary">${escapeHtml(result.summary || '')}</p></section>`+
       `${speechSection}${improvementSection}${grammarSection}<section class="coach-section rewritten-section">`+
       `<div class="rewritten-heading"><h3 class="coach-title"><span>🧩</span> `+
       `${escapeHtml(rewrittenTitle)}</h3><div class="speech-actions">`+
@@ -134,5 +150,5 @@
       `${escapeHtml(labels.improve)}</h4><p>${escapeHtml(metrics.improve || labels.missingFeedback)}`+
       `</p></article></div>`;
   }
-  return { labels, renderCoachReportHtml, renderHistoryDetailHtml, renderLegacyFeedbackHtml };
+  return { adviceTexts, labels, renderCoachReportHtml, renderHistoryDetailHtml, renderLegacyFeedbackHtml };
 });
