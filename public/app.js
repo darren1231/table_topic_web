@@ -108,6 +108,7 @@ const practiceScriptActions = PracticeScriptActions.create({ repository: practic
   notifyStale: () => toast(t('practice.resultDiscarded')) });
 const reviewRepository = {
   getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
+  setNewCardsPerDay: value => practiceRepository.setNewCardsPerDay(value),
   rateCard: (...args) => practiceRepository.rateCard(...args),
   trashCards: (...args) => practiceRepository.trashCards(...args),
   restoreCards: (...args) => practiceRepository.restoreCards(...args),

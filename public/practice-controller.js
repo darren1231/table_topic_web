@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.PracticeController = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./review-cards.js'));
+  else root.PracticeController = factory(root.ReviewCards);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (ReviewCards) {
   // Generate: idle → requesting → ready|error. Analyze: idle → requesting → ready|error|discarded.
   function validateAnalysis({ mode, title, text, isTranscribing }) {
     if (mode === 'manuscript' && !String(title || '').trim()) return 'title-required';
@@ -278,7 +278,7 @@
         .map(card => card.id);
       container.innerHTML = renderReportHtml(normalized, addedIds, speechInfo);
       container.querySelectorAll('[data-review-index]').forEach(input => {
-        input.onchange = () => toggleReviewCard(normalized, Number(input.dataset.reviewIndex), input);
+        input.onchange = () => toggleReviewCard(normalized, input.dataset.reviewIndex, input);
       });
       bindSpeech(container, normalized);
       applyUiLanguage();
@@ -319,18 +319,20 @@
         return;
       }
       if (input.checked && !existing) {
-        const pair = result.comparisons[index];
+        const pair = ReviewCards.analysisPairs(result).find(pair => pair.reviewIndex === String(index));
         const history = saved.history.find(item => item.id === historyId);
         const createdAt = now().toISOString();
         const outcome = repository.addReviewCard(createReviewCardDraft({
-          id, language: history?.language || getLanguage(), topic: history?.topic || '',
+          id, sourceType: 'practice', language: history?.language || getLanguage(), topic: history?.topic || '',
           question: history?.question || '', label: pair.label || '',
           before: pair.before || '', after: pair.after || '',
-          extra: { sourceHistoryId: historyId, comparisonIndex: index,
+          extra: { sourceHistoryId: historyId,
+            ...(String(index).startsWith('grammar:') ? { grammarIndex: Number(String(index).slice(8)) }
+              : { comparisonIndex: Number(index) }),
             isGrammarCorrect: pair.isGrammarCorrect, grammarIssue: pair.grammarIssue || '',
             grammarExplanation: pair.grammarExplanation || '', grammarRule: pair.grammarRule || '',
             grammarExample: pair.grammarExample || '', tags: [], createdAt, updatedAt: createdAt,
-            dueAt: createdAt, intervalDays: 0, easeFactor: 2.3, repetitions: 0, lapses: 0,
+            introducedAt: null, dueAt: null, intervalDays: 0, easeFactor: 2.3, repetitions: 0, lapses: 0,
             lastRating: null, lastReviewedAt: null, status: 'active' }
         }));
         if (outcome.status === 'added') toast(ui('已加入今日複習', 'Added to today’s review'));

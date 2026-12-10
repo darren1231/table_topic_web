@@ -18,6 +18,9 @@
       if (!Array.isArray(saved[key])) saved[key] = [];
     }
     saved.version = 5;
+    const limit = saved.reviewSettings?.newCardsPerDay;
+    saved.reviewSettings = { ...(isRecord(saved.reviewSettings) ? saved.reviewSettings : {}),
+      newCardsPerDay: Number.isInteger(limit) && limit >= 0 && limit <= 200 ? limit : 10 };
     const display = PracticeDisplay.normalize(saved);
     for (const key of ['history', 'apiUsage']) saved[key].forEach((entry, index) => Object.assign(entry, display[key][index]));
     saved.history.forEach((entry, index) => {
@@ -27,7 +30,9 @@
       entry.completedAt ||= `${entry.date}T12:00:00`;
     });
     saved.reviewCards.forEach(card => {
-      if (!Number.isFinite(new Date(card.dueAt).getTime())) repair(card, 'dueAt', new Date().toISOString());
+      if (card.introducedAt === undefined) card.introducedAt = card.createdAt || card.updatedAt || new Date().toISOString();
+      if (card.introducedAt === null) card.dueAt = null;
+      else if (!Number.isFinite(new Date(card.dueAt).getTime())) repair(card, 'dueAt', new Date().toISOString());
       card.status ||= 'active';
       card.tags = Array.isArray(card.tags) ? card.tags : [];
       card.updatedAt ||= card.createdAt || new Date().toISOString();
@@ -135,7 +140,10 @@
     if (!isRecord(card) || !strings(card, ['id', 'before', 'after', 'language', 'topic', 'question', 'label', 'sourceType',
       'sourceHistoryId', 'sourceScriptId', 'sourceParagraphId', 'sourceAnalysisId', 'grammarIssue', 'grammarExplanation', 'grammarRule', 'grammarExample'])
       || !['id', 'before', 'after', 'language'].every(key => typeof card[key] === 'string' && card[key].trim())
-      || typeof card.dueAt !== 'string' || !dates(card, ['createdAt', 'updatedAt', 'dueAt', 'deletedAt'])
+      || !(card.introducedAt === null && card.dueAt === null
+        || card.introducedAt !== null && typeof card.dueAt === 'string' && dates(card, ['dueAt']))
+      || !dates(card, ['createdAt', 'updatedAt', 'deletedAt'])
+      || card.introducedAt !== null && !dates(card, ['introducedAt'])
       || !numbers(card, ['intervalDays', 'easeFactor', 'repetitions', 'lapses', 'comparisonIndex', 'grammarIndex'])
       || !booleans(card, ['isGrammarCorrect', 'sourceDeleted']) || !choice(card, 'status', ['active', 'archived', 'trashed'])
       || !choice(card, 'previousStatus', ['active', 'archived']) || card.tags !== undefined && !textList(card.tags)) return false;
@@ -171,6 +179,7 @@
   }
   function reviewEvent(value) {
     return isRecord(value) && strings(value, ['id', 'cardId']) && dates(value, ['reviewedAt', 'nextDueAt'])
+      && booleans(value, ['introducedNewCard'])
       && numbers(value, ['previousIntervalDays']) && choice(value, 'rating', ['again', 'hard', 'good', 'easy']);
   }
   function usage(value) {
@@ -185,6 +194,9 @@
   }
   function practiceIssue(practice) {
     if (!isRecord(practice) || !safeTree(practice) || !choice(practice, 'version', [1, 2, 3, 4, 5])) return { category: 'practice' };
+    if (practice.reviewSettings !== undefined && (!isRecord(practice.reviewSettings)
+      || !Number.isInteger(practice.reviewSettings.newCardsPerDay)
+      || practice.reviewSettings.newCardsPerDay < 0 || practice.reviewSettings.newCardsPerDay > 200)) return { category: 'reviewSettings' };
     const display = PracticeDisplay.normalize(practice);
     for (const [key, check] of [['history', historyEntry], ['reviewCards', reviewCard], ['scripts', script], ['reviewEvents', reviewEvent], ['apiUsage', usage]]) {
       if (display[key] === undefined && key !== 'history') continue;

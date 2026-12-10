@@ -35,8 +35,10 @@
       librarySort: state.sort });
     const filtered = () => ReviewCards.filteredLibraryCards(
       snapshot().reviewCards, filters());
-    const dueCards = () => ReviewCards.dueCards(snapshot().reviewCards,
-      state.language, now);
+    const options = (saved, language = state.language) => ({ now: now(), language,
+      newCardsPerDay: saved.reviewSettings?.newCardsPerDay, reviewEvents: saved.reviewEvents });
+    const dueCards = () => { const saved = snapshot();
+      return ReviewCards.buildReviewQueue(saved.reviewCards, options(saved)); };
     const statusLabel = status => ReviewCards.reviewStatusLabel(status, ui);
     const dateText = (value, includeTime = false) =>
       formatDate(value, getLocale(), ui, includeTime);
@@ -53,9 +55,9 @@
         ? '✓ Grammar correct' : '📘 Original grammar note'}</h4>${rows}</div>`;
     }
     function updateBadge() {
-      const cards = snapshot().reviewCards;
-      const count = cards.filter(card => card.status === 'active'
-        && new Date(card.dueAt).getTime() <= now()).length;
+      const saved = snapshot();
+      const counts = ReviewCards.reviewCounts(saved.reviewCards, options(saved, 'all'));
+      const count = counts.relearning + counts.review + counts.newToday;
       ['#dueReviewCount', '#homeDueReviewCount', '#mobileDueCount'].forEach(selector => {
         const node = $(selector);
         if (node) node.textContent = count;
@@ -64,6 +66,7 @@
       if (mobile) mobile.style.display = count ? 'grid' : 'none';
     }
     function renderReview() {
+      updateBadge();
       clearBindings(reviewCleanups);
       const saved = snapshot();
       if (!$('#reviewSession')) return;
@@ -72,10 +75,21 @@
       const completed = saved.reviewEvents.filter(event =>
         localDateKey(event.reviewedAt) === day).length;
       const active = saved.reviewCards.filter(card => card.status === 'active').length;
-      const summaries = [[t('review.dueToday'), due.length],
+      const counts = ReviewCards.reviewCounts(saved.reviewCards, options(saved));
+      const all = ReviewCards.reviewCounts(saved.reviewCards, options(saved, 'all'));
+      const input = $('#newCardsPerDay');
+      if (input) input.value = saved.reviewSettings?.newCardsPerDay ?? 10;
+      const countText = value => `${t('review.newToday')}: ${value.newToday} · `
+        + `${t('review.dueReviews')}: ${value.review + value.relearning} · ${t('review.queued')}: ${value.queued}`;
+      const currentNode = $('#reviewCurrentCounts'), allNode = $('#reviewAllCounts');
+      if (currentNode) currentNode.textContent = `${t('review.currentLanguage')}: ${countText(counts)}`;
+      if (allNode) allNode.textContent = `${t('review.allLanguages')}: ${countText(all)}`;
+      const summaries = [[t('review.newToday'), counts.newToday, 'reviewCountNew'],
+        [t('review.dueReviews'), counts.review + counts.relearning, 'reviewCountDue'],
+        [t('review.queued'), counts.queued, 'reviewCountQueued'],
         [t('review.completedToday'), completed], [t('review.totalCards'), active]];
-      $('#reviewSummary').innerHTML = summaries.map(([label, value]) =>
-        `<article class="stat-card"><b>${finiteNumber(value)}</b>`
+      $('#reviewSummary').innerHTML = summaries.map(([label, value, id]) =>
+        `<article class="stat-card"><b${id ? ` id="${id}"` : ''}>${finiteNumber(value)}</b>`
         + `<span>${escapeHtml(label)}</span></article>`).join('');
       const card = due[0];
       if (!card) {
@@ -253,20 +267,23 @@
       $('#libraryEditGrammarExample').value = card.grammarExample || '';
       $('#libraryEditStatus').value = card.status === 'archived' ? 'archived' : 'active';
       const due = new Date(card.dueAt || now());
-      $('#libraryEditDueAt').value = new Date(due.getTime() - due.getTimezoneOffset() * 60000)
+      $('#libraryEditDueAt').value = card.introducedAt === null ? ''
+        : new Date(due.getTime() - due.getTimezoneOffset() * 60000)
         .toISOString().slice(0, 16);
       $('#libraryEditDialog').showModal();
     }
     function saveEditor() {
       const before = $('#libraryEditBefore').value.trim();
       const after = $('#libraryEditAfter').value.trim();
-      const due = new Date($('#libraryEditDueAt').value);
-      if (!before || !after || Number.isNaN(due.getTime())) {
+      const id = $('#libraryEditId').value;
+      const queued = snapshot().reviewCards.find(card => card.id === id)?.introducedAt === null;
+      const dueValue = $('#libraryEditDueAt').value;
+      const due = new Date(dueValue);
+      if (!before || !after || (!queued || dueValue) && Number.isNaN(due.getTime())) {
         toast(ui('請填寫原句、改善後句子與複習日期',
           'Complete the original sentence, improved sentence, and review date'));
         return;
       }
-      const id = $('#libraryEditId').value;
       const outcome = repository.updateCard(id, {
         label: $('#libraryEditLabel').value.trim(), language: $('#libraryEditLanguage').value,
         topic: $('#libraryEditTopic').value.trim(),
@@ -276,7 +293,7 @@
         grammarExplanation: $('#libraryEditGrammarExplanation').value.trim(),
         grammarRule: $('#libraryEditGrammarRule').value.trim(),
         grammarExample: $('#libraryEditGrammarExample').value.trim(),
-        status: $('#libraryEditStatus').value, dueAt: due.toISOString(),
+        status: $('#libraryEditStatus').value, dueAt: dueValue ? due.toISOString() : null,
       }, { now });
       if (outcome.status !== 'updated') return;
       $('#libraryEditDialog').close(); changed();
@@ -326,6 +343,15 @@
       if (initialized) return;
       initialized = true;
       const controls = [
+        ['#newCardsPerDay', 'change', event => {
+          const value = Number(event.target.value);
+          if (!event.target.value.trim() || !Number.isInteger(value) || value < 0 || value > 200) {
+            event.target.value = snapshot().reviewSettings.newCardsPerDay;
+            return;
+          }
+          try { repository.setNewCardsPerDay(value); state.revealed = false; updateBadge(); renderReview(); }
+          catch { event.target.value = snapshot().reviewSettings.newCardsPerDay; toast(t('review.saveFailed')); }
+        }],
         ['#librarySearchInput', 'input', event => setFilter('search', event.target.value)],
         ['#libraryStatusFilter', 'change', event => setFilter('status', event.target.value)],
         ['#libraryDateType', 'change', event => setFilter('dateType', event.target.value)],

@@ -183,13 +183,14 @@ test('completing a practice updates history, daily progress, calendar heat and s
   assert.equal(day.classList.contains('heat-1'), true);
 });
 
-test('selecting an analysis comparison creates one linked review card and persists it across reload', async t => {
+test('analysis starts with no cards and manual selection queues, removes and restores a linked card', async t => {
   const b = guest(t);
   const entry = await complete(b);
   assert.equal(snapshot(b).reviewCards.length, 0);
   const toggles = b.get('#coachReport').querySelectorAll('[data-review-index]');
   assert.equal(toggles.length, 3);
-  toggles[0].click();
+  assert.equal(Boolean(toggles[0].checked), false);
+  toggles[0].checked = true; toggles[0].onchange();
   const [card] = snapshot(b).reviewCards;
   assert.equal(card.id, `${entry.id}:0`);
   assert.equal(card.sourceHistoryId, entry.id);
@@ -200,16 +201,21 @@ test('selecting an analysis comparison creates one linked review card and persis
   assert.equal(card.after, 'I agree because people are kind.');
   assert.equal(card.language, 'en-US');
   assert.equal(card.status, 'active');
-  assert.equal(card.dueAt, now);
+  assert.equal(card.dueAt, null);
+  assert.equal(card.introducedAt, null);
   assert.equal(card.createdAt, now);
   assert.equal(card.intervalDays, 0);
   assert.equal(card.repetitions, 0);
   assert.equal(String(b.get('#dueReviewCount').textContent), '1');
   assert.equal(String(b.get('#homeDueReviewCount').textContent), '1');
-  toggles[0].onchange();
+  toggles[0].checked = false; toggles[0].onchange();
+  assert.equal(snapshot(b).reviewCards[0].status, 'trashed');
+  assert.equal(String(b.get('#dueReviewCount').textContent), '0');
+  toggles[0].checked = true; toggles[0].onchange();
   assert.equal(snapshot(b).reviewCards.length, 1);
+  assert.equal(snapshot(b).reviewCards[0].status, 'active');
   const reloaded = guest(t, { storageEntries: b.storage });
-  assert.deepEqual(snapshot(reloaded).reviewCards, [card]);
+  assert.deepEqual(snapshot(reloaded).reviewCards, snapshot(b).reviewCards);
 });
 
 test('KNOWN ISSUE F09: unrelated builtin answers receive the same generic technology rewrite', async t => {
