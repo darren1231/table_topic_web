@@ -84,6 +84,30 @@
         const value = clone(entry); checkEntry('history', value);
         change('history', next => { next.history.unshift(value); });
       },
+      addAnalysisHistory(entry, now = Date.now()) {
+        const value = clone(entry); checkEntry('history', value);
+        const drafts = reviewCards.cardsFromAnalysis(value.metrics || {}, value, now, root.reviewCards);
+        drafts.forEach(card => checkEntry('reviewCards', card));
+        return changeMany(['history', 'reviewCards'], next => {
+          next.history.unshift(value); next.reviewCards.push(...drafts);
+          return { status: 'added', history: value, cards: drafts };
+        });
+      },
+      queueAnalysisCards(result, history, now = Date.now()) {
+        const drafts = reviewCards.cardsFromAnalysis(result, history, now, root.reviewCards);
+        drafts.forEach(card => checkEntry('reviewCards', card));
+        return change('reviewCards', next => {
+          next.reviewCards.push(...drafts);
+          return { status: drafts.length ? 'added' : 'unchanged', cards: drafts };
+        });
+      },
+      setNewCardsPerDay(value) {
+        if (!Number.isInteger(value) || value < 0 || value > 200) throw new TypeError('Invalid daily card limit');
+        return change('reviewSettings', next => {
+          next.reviewSettings.newCardsPerDay = value;
+          return { status: 'updated', newCardsPerDay: value };
+        });
+      },
       clearHistory() { change('history', next => { next.history = []; }); },
       trashCards(ids, now = Date.now) {
         return change('reviewCards', next => {
@@ -156,7 +180,7 @@
           const selected = new Set(ids);
           const changed = next.reviewCards.filter(card => selected.has(card.id)
             && card.status !== 'trashed');
-          reviewCards.bulkSetDueDate(next.reviewCards, selected, value, now);
+          next.reviewCards = reviewCards.bulkSetDueDate(next.reviewCards, selected, value, now);
           return { status: changed.length ? 'updated' : 'unchanged',
             ids: changed.map(card => card.id) };
         });
@@ -169,7 +193,9 @@
         return change('reviewCards', next => {
           const card = next.reviewCards.find(item => item.id === id && item.status !== 'trashed');
           if (!card) return { status: 'unchanged' };
-          Object.assign(card, clone(changes), { updatedAt: new Date(now()).toISOString() });
+          const updatedAt = new Date(now()).toISOString();
+          if (card.introducedAt === null && changes.dueAt != null) card.introducedAt = updatedAt;
+          Object.assign(card, clone(changes), { updatedAt });
           checkEntry('reviewCards', card);
           return { status: 'updated', card };
         });
@@ -178,9 +204,14 @@
         return changeMany(['reviewCards', 'reviewEvents'], next => {
           const card = next.reviewCards.find(item => item.id === id && item.status === 'active');
           if (!card) return { status: 'unchanged' };
-          const previousIntervalDays = reviewCards.rateReview(card, rating, now);
+          if (!['again', 'hard', 'good', 'easy'].includes(rating)) throw new TypeError('Invalid rating');
+          const introducedNewCard = card.introducedAt === null;
+          Object.assign(card, reviewCards.markIntroduced(card, now()));
+          const rated = reviewCards.rateReview(card, rating, now);
+          Object.assign(card, rated.card);
+          const previousIntervalDays = rated.previousIntervalDays;
           const event = { id: makeId(), cardId: card.id, rating, reviewedAt: card.lastReviewedAt,
-            previousIntervalDays, nextDueAt: card.dueAt };
+            previousIntervalDays, nextDueAt: card.dueAt, introducedNewCard };
           next.reviewEvents.push(event);
           return { status: 'rated', card, event };
         });

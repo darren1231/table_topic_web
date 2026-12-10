@@ -102,8 +102,10 @@ test('good ratings preserve the 1-day, 3-day and existing later-review interval 
     [0, 0, 1, '2026-11-11T04:00:00.000Z'], [1, 1, 3, '2026-11-13T04:00:00.000Z'],
     [2, 3, 7, '2026-11-17T04:00:00.000Z'],
   ]) {
-    const card = { id: 'rated', status: 'active', repetitions, intervalDays, easeFactor: 2.3 };
-    assert.equal(api().rateReview(card, 'good', clock), intervalDays);
+    let card = { id: 'rated', status: 'active', repetitions, intervalDays, easeFactor: 2.3 };
+    const rated = api().rateReview(card, 'good', clock);
+    assert.equal(rated.previousIntervalDays, intervalDays);
+    card = rated.card;
     assert.equal(card.repetitions, repetitions + 1);
     assert.equal(card.intervalDays, days);
     assert.equal(card.dueAt, dueAt);
@@ -120,8 +122,8 @@ test('hard ratings retain interval rounding, minimum one day and minimum ease fa
     [0, undefined, 1, 2.2, '2026-11-11T04:00:00.000Z'],
     [5, 1.3, 6, 1.3, '2026-11-16T04:00:00.000Z'],
   ]) {
-    const card = { intervalDays, easeFactor: factor };
-    api().rateReview(card, 'hard', clock);
+    let card = { intervalDays, easeFactor: factor };
+    card = api().rateReview(card, 'hard', clock).card;
     assert.equal(card.intervalDays, expectedDays);
     assert.ok(Math.abs(card.easeFactor - expectedFactor) < 1e-12);
     assert.equal(card.repetitions, 1);
@@ -134,24 +136,25 @@ test('easy ratings retain first-review four days, later interval scaling and the
     [0, 0, 4, '2026-11-14T04:00:00.000Z'], [1, 1, 7, '2026-11-17T04:00:00.000Z'],
     [2, 5, 16, '2026-11-26T04:00:00.000Z'],
   ]) {
-    const card = { repetitions, intervalDays, easeFactor: 2.95 };
-    api().rateReview(card, 'easy', clock);
+    let card = { repetitions, intervalDays, easeFactor: 2.95 };
+    card = api().rateReview(card, 'easy', clock).card;
     assert.equal(card.intervalDays, days);
     assert.equal(card.dueAt, dueAt);
     assert.equal(card.easeFactor, 3);
   }
 });
 
-test('KNOWN ISSUE: again schedules ten minutes but retains the previous intervalDays', () => {
-  const card = { repetitions: 4, intervalDays: 7, lapses: 2, easeFactor: 1.35 };
+test('again schedules ten minutes and clears the previous intervalDays', () => {
+  let card = { repetitions: 4, intervalDays: 7, lapses: 2, easeFactor: 1.35 };
   const ticks = [now, now + 5];
-  assert.equal(api().rateReview(card, 'again', () => ticks.shift()), 7);
+  const rated = api().rateReview(card, 'again', () => ticks.shift());
+  assert.equal(rated.previousIntervalDays, 7);
+  card = rated.card;
   assert.equal(card.dueAt, '2026-11-10T04:10:00.000Z');
   assert.equal(card.repetitions, 0);
   assert.equal(card.lapses, 3);
   assert.equal(card.easeFactor, 1.3);
-  // KNOWN ISSUE: the again branch does not assign intervalDays, so the previous interval remains.
-  assert.equal(card.intervalDays, 7);
+  assert.equal(card.intervalDays, 0);
   assert.equal(card.lastRating, 'again');
   assert.equal(card.lastReviewedAt, '2026-11-10T04:00:00.005Z');
   assert.equal(card.updatedAt, card.lastReviewedAt);
@@ -167,10 +170,10 @@ test('bulk status logic changes only selected cards and clears existing trash me
 });
 
 test('bulk due dates update selected active and archived cards, skip trash and preserve selection', () => {
-  const data = [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' }, { id: 'c', status: 'trashed', dueAt: 'keep' }, { id: 'd' }];
+  let data = [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' }, { id: 'c', status: 'trashed', dueAt: 'keep' }, { id: 'd' }];
   const selected = new Set(['a', 'b', 'c']);
   let ticks = 0;
-  api().bulkSetDueDate(data, selected, '2026-11-15', () => now + ticks++);
+  data = api().bulkSetDueDate(data, selected, '2026-11-15', () => now + ticks++);
   const expected = new Date(2026, 10, 15, 9).toISOString();
   assert.equal(data[0].dueAt, expected);
   assert.equal(data[1].dueAt, expected);
@@ -185,8 +188,8 @@ test('bulk due dates retain 09:00 local time in Asia/Taipei', () => {
   execFileSync(process.execPath, ['-e', `
     const assert = require('node:assert/strict');
     const cards = require(${JSON.stringify(path.join(publicDir, 'review-cards.js'))});
-    const data = [{id:'one',status:'active'}];
-    cards.bulkSetDueDate(data,new Set(['one']),'2026-11-15',()=>${now});
+    let data = [{id:'one',status:'active'}];
+    data = cards.bulkSetDueDate(data,new Set(['one']),'2026-11-15',()=>${now});
     assert.equal(data[0].dueAt,'2026-11-15T01:00:00.000Z');
   `], { env: { ...process.env, TZ: 'Asia/Taipei' }, stdio: 'pipe' });
 });
@@ -232,7 +235,7 @@ test('app rating adapter retains event creation, persistence, badge updates and 
   const { id, ...event } = saved.reviewEvents[0];
   assert.ok(id.startsWith('review_'));
   assert.deepEqual(event, { cardId: 'rated', rating: 'good', reviewedAt: '2026-11-10T04:00:00.000Z',
-    previousIntervalDays: 0, nextDueAt: '2026-11-11T04:00:00.000Z' });
+    previousIntervalDays: 0, nextDueAt: '2026-11-11T04:00:00.000Z', introducedNewCard: false });
   assert.equal(b.writes.length, 1);
   assert.deepEqual(JSON.parse(b.storage.get('tableTopicsPractice.v1')), saved);
   assert.match(b.get('#reviewSession').innerHTML, /review-empty/);
@@ -349,4 +352,61 @@ test('bulk action keeps selection and published cards unchanged when storage rej
   assert.deepEqual(b.saved(), before);
   assert.equal(b.get('#librarySelectedCount').textContent, '2 selected');
   assert.deepEqual(b.writes, []);
+});
+test('daily limit listener binds once, survives reinitialize and stops after dispose', () => {
+  const b = reviewApp();
+  const input = b.get('#newCardsPerDay');
+  b.run('reviewController.initialize(); reviewController.initialize();');
+  input.value = '2'; fire(input, 'change');
+  assert.equal(b.saved().reviewSettings.newCardsPerDay, 2);
+  assert.equal(b.writes.length, 1);
+  b.run('reviewController.dispose(); reviewController.dispose();');
+  input.value = '3'; fire(input, 'change');
+  assert.equal(b.saved().reviewSettings.newCardsPerDay, 2);
+  b.run('reviewController.initialize();');
+  input.value = '4'; fire(input, 'change');
+  assert.equal(b.saved().reviewSettings.newCardsPerDay, 4);
+  assert.equal(b.writes.length, 2);
+  b.run('reviewController.dispose();');
+});
+test('daily setting failure restores displayed and published values without scheduling sync', () => {
+  const b = reviewApp();
+  const input = b.get('#newCardsPerDay');
+  b.context.localStorage.setItem = () => { throw new Error('quota'); };
+  input.value = '2'; fire(input, 'change');
+  assert.equal(String(input.value), '10');
+  assert.equal(b.saved().reviewSettings.newCardsPerDay, 10);
+  assert.equal(b.writes.length, 0);
+});
+test('grammar queue controls retain stable IDs and explicit cancellation through report rerenders', () => {
+  const b = reviewApp([]);
+  b.run(`practiceRepository.addAnalysisHistory({ id: 'grammar-history', language: 'en-US', metrics: {
+    _historyId: 'grammar-history', comparisons: [{ before: 'old', after: 'new', grammarIssue: 'word choice' }],
+    grammarCorrections: [{ original: 'I is', corrected: 'I am', isCorrect: false },
+      { original: 'Fine', corrected: 'Fine', isCorrect: true }] } }, Date.now());`);
+  b.run('practiceController.presentReport(JSON.parse(JSON.stringify(saved.history[0].metrics)));');
+  const grammar = b.get('#coachReport').querySelectorAll('[data-review-index]')
+    .find(input => input.dataset.reviewIndex === 'grammar:0');
+  assert.ok(grammar);
+  assert.equal(grammar.checked, true);
+  grammar.checked = false; grammar.onchange();
+  assert.equal(b.saved().reviewCards.find(card => card.id.endsWith('grammar:0')).status, 'trashed');
+  b.run('practiceController.presentReport(JSON.parse(JSON.stringify(saved.history[0].metrics)));');
+  const rerendered = b.get('#coachReport').querySelectorAll('[data-review-index]')
+    .find(input => input.dataset.reviewIndex === 'grammar:0');
+  assert.equal(Boolean(rerendered.checked), false);
+  rerendered.checked = true; rerendered.onchange();
+  assert.equal(b.saved().reviewCards.find(card => card.id.endsWith('grammar:0')).status, 'active');
+  assert.equal(b.saved().reviewCards.length, 2);
+});
+test('editing a queued sentence preserves its queue state until a date is explicitly assigned', () => {
+  const b = reviewApp([{ id: 'queued-edit', language: 'en-US', status: 'active',
+    before: 'old', after: 'better', introducedAt: null, dueAt: null }]);
+  b.get('#reviewLibrary').querySelectorAll('[data-library-edit]')[0].click();
+  assert.equal(b.get('#libraryEditDueAt').value, '');
+  b.get('#libraryEditAfter').value = 'edited';
+  b.get('#libraryEditSaveButton').click();
+  assert.equal(b.saved().reviewCards[0].after, 'edited');
+  assert.equal(b.saved().reviewCards[0].introducedAt, null);
+  assert.equal(b.saved().reviewCards[0].dueAt, null);
 });

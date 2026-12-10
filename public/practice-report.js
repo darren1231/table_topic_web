@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.PracticeReport = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./review-cards.js'));
+  else root.PracticeReport = factory(root.ReviewCards);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (ReviewCards) {
   function finite(value, fallback = 0) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
@@ -33,7 +33,8 @@
     const improvements = (result.improvements || []).map(item =>
       `<article class="improvement-item"><h4>${escapeHtml(item.title || labels.improvementTitle)}`+
       `</h4><p>${escapeHtml(item.detail || '')}</p></article>`).join('');
-    const comparisons = (result.comparisons || []).map((item, index) => {
+    const comparisons = ReviewCards.analysisPairs(result).map(item => {
+      const index = item.reviewIndex;
       const id = `${result._historyId || 'pending'}:${index}`;
       const grammar = item.grammarIssue || item.grammarExplanation || item.grammarRule || item.grammarExample;
       const grammarClass = grammar ? item.isGrammarCorrect ? 'grammar-correct' : 'grammar-fix' : '';

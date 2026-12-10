@@ -108,6 +108,7 @@ const practiceScriptActions = PracticeScriptActions.create({ repository: practic
   notifyStale: () => toast(t('practice.resultDiscarded')) });
 const reviewRepository = {
   getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
+  setNewCardsPerDay: value => practiceRepository.setNewCardsPerDay(value),
   rateCard: (...args) => practiceRepository.rateCard(...args),
   trashCards: (...args) => practiceRepository.trashCards(...args),
   restoreCards: (...args) => practiceRepository.restoreCards(...args),
@@ -324,7 +325,7 @@ practiceController = PracticeController.createPracticeController({
   },
   repository: {
     getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
-    addHistory: entry => practiceRepository.addHistory(entry),
+    addAnalysisHistory: (...args) => practiceRepository.addAnalysisHistory(...args),
     addReviewCard: card => practiceRepository.addReviewCard(card)
   },
   speechMetrics: SpeechMetrics,

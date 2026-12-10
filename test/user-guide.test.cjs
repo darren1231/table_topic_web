@@ -87,7 +87,8 @@ test('guide instructions quote the corresponding labels in each locale catalog',
     for (const [key, labels] of Object.entries(references)) {
       for (const label of labels) assert.ok(messages[key].includes(messages[label]), `${locale}: ${key} must include ${label}`);
     }
-    assert.ok(messages['guide.section7.item1'].includes(locale === 'zh-TW' ? '加入複習' : 'Add to review'));
+    assert.ok(messages['guide.section7.item1'].length > 20);
+    assert.ok(messages['guide.section7.item2'].includes('200'));
   }
 });
 

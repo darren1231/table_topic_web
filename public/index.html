@@ -252,6 +252,11 @@
 
     <main id="reviewView" class="app-view hidden">
       <section class="page-hero compact-hero"><button class="back-button" data-nav="home">← <span>返回首頁</span></button><p class="eyebrow">SPACED REVIEW</p><h1>今日複習</h1><p>先回想更好的說法，再揭曉並評估自己的熟練程度。</p></section>
+      <label><span data-i18n="review.newCardsPerDay">每日新卡數</span>
+        <input id="newCardsPerDay" type="number" min="0" max="200" step="1" value="10" aria-describedby="newCardsPerDayHelp">
+      </label>
+      <p id="newCardsPerDayHelp" data-i18n="review.newCardsPerDayHelp">第一次評分才使用名額；所有語言共用，未使用的名額不累積。設為 0 可暫停新卡。</p>
+      <p id="reviewCurrentCounts"></p><p id="reviewAllCounts"></p>
       <section class="review-summary" id="reviewSummary"></section>
       <div class="language-tabs" id="reviewLanguageFilter">
         <button class="active" data-language="all">全部</button>
@@ -430,9 +435,9 @@
   <script src="speech-metrics.js" defer></script>
   <script src="practice-stats.js" defer></script>
   <script src="practice-stats-ui.js" defer></script>
+  <script src="review-cards.js" defer></script>
   <script src="practice-report.js" defer></script>
   <script src="practice-controller.js" defer></script>
-  <script src="review-cards.js" defer></script>
   <script src="review-card-presentation.js" defer></script>
   <script src="review-ui.js" defer></script>
   <script src="practice-display.js" defer></script>
