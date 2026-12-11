@@ -5,7 +5,7 @@
 ## 行為與相容性
 
 - 在教練總評標題旁新增「播放全部建議」及停止鍵，歷史分析報告也可使用。
-- 順序：summary → 各項 improvements 的 title、detail → 每組原句、優化句、文法問題／解釋／規則／例句。空欄位略過。
+- 順序：各區大標題 → summary／各項 improvements 的 title、detail／每組原句、改善句、文法問題／解釋／規則／例句。空區塊不唸標題，空欄位略過。
 - 複用 analysisPairs，以畫面相同順序包含文法修正。不朗讀 rewritten、分數、語速統計或其他介面裝飾文字。
 - 完整稿保留既有 buildSpeechChunks、聲音選擇、停頓、速度、暫停／續播；不把建議接到完整稿末尾。
 - 建議使用 SpeechUtils 的既有分句、分段與 splitLanguageRuns；只有建議入口補阿拉伯文片段，不改動完整稿的支援語言與分段規則。
@@ -44,3 +44,11 @@ bind 可重複，先釋放同容器舊 binding；dispose 可重複，釋放後�
 - Playwright 使用假的 speechSynthesis 驗證實際 speak 順序、lang、停止、互斥及離頁釋放，在 Chromium 與 WebKit 執行；保留手機版截圖檢查。
 - 執行完整 npm test、npm run e2e，核對四語 catalog／指南、README、CHANGELOG 與本文件。
 - 實機需確認 iOS／Android 真實音色、中英混語自然度、已安裝聲音與螢幕保持。自動測試不能證明真實裝置的音訊品質或系統省電行為。
+
+## 使用者測試後的辨識提示
+
+建議清單在總評、逐點改進、句子對照前加入介面語言的大標題，並朗讀每組有提供的句子標題。
+每組先說「原句」，停頓後播放原文；再說「改善句」，停頓後播放改善內容；文法說明也先播報提示。
+practice-controller 透過既有 t 取得四語標籤，傳給 adviceTexts 的 spokenLabels 參數；純函式不存取介面或全域語系。
+提示與內容各為獨立文字項目，沿用建議分段既有的 525ms 段末停頓，沒有改動完整稿分段、速度或控制器狀態。
+TDD 先修改順序／語系標籤測試確認缺少提示的紅燈；瀏覽器檢查實際 speak 次序，並量測標題及「原句／改善句」後至少 500ms 的間隔。

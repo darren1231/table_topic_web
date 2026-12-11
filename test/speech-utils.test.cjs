@@ -40,3 +40,11 @@ test('advice chunks detect actual mixed content languages and retain selected-la
   assert.deepEqual(chunks.map(chunk => chunk.language), ['zh-TW', 'en-US', 'zh-TW', 'en-US', 'ar', 'en-US', 'ar']);
   assert.deepEqual(SpeechUtils.buildAdviceChunks(['123'], { language: 'ja-JP', rate: 1 }).map(chunk => chunk.language), ['ja-JP']);
 });
+
+test('advice headings and sentence labels finish with a pause before their content', () => {
+  const chunks = SpeechUtils.buildAdviceChunks(['原句', 'I was ready.', '改善句', 'I am ready.'],
+    { language: 'en-US', rate: .9 });
+  assert.deepEqual(chunks.map(chunk => chunk.text), ['原句', 'I was ready.', '改善句', 'I am ready.']);
+  assert.equal(chunks[0].pauseMs, 525);
+  assert.equal(chunks[2].pauseMs, 525);
+});

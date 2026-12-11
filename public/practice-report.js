@@ -15,8 +15,8 @@
       originalNote: '原稿說明', improvedNote: '改後說明', summary: '教練總評',
       improvements: '逐點改進', comparisons: '原句與優化句對照', rewritten: '改進後的完整 1–2 分鐘稿',
       advicePlay: ui('播放全部建議', 'Play all advice'),
-      adviceNote: ui('依序朗讀總評、改進重點與句子對照；完整稿另行播放。',
-        'Reads the summary, improvements, and sentence comparisons in order. Play the complete manuscript separately.'),
+      adviceNote: ui('將先朗讀標題與「原句／改善句」提示，停頓後再播放內容；完整稿另行播放。',
+        'Reads headings and the labels “Original sentence” and “Improved sentence”, pausing before each passage. Play the manuscript separately.'),
       listen: ui('聆聽文章', 'Listen'), stop: ui('停止', 'Stop'), voice: ui('語音', 'Voice'),
       chooseVoice: ui('選擇朗讀語音', 'Choose reading voice'),
       defaultVoice: ui('裝置預設語音', 'Device default'), speed: ui('速度', 'Speed'),
@@ -29,14 +29,23 @@
       strength: '做得好的地方', improve: '改善方式', missingFeedback: '舊紀錄沒有保存這項回饋'
     };
   }
-  function adviceTexts(result) {
-    const texts = [result.summary];
-    for (const item of result.improvements || []) texts.push(item.title, item.detail);
-    for (const item of ReviewCards.analysisPairs(result)) {
-      texts.push(item.before, item.after, item.grammarIssue, item.grammarExplanation,
-        item.grammarRule, item.grammarExample);
-    }
-    return texts.filter(text => typeof text === 'string' && text.trim()).map(text => text.trim());
+  function adviceTexts(result, spokenLabels = { summary: '教練總評', improvements: '逐點改進',
+    comparisons: '原句與優化句對照', before: '原句', after: '改善句', grammar: '文法說明' }) {
+    const clean = values => values.filter(text => typeof text === 'string' && text.trim()).map(text => text.trim());
+    const texts = [];
+    const section = (heading, values) => { if (values.length) texts.push(...clean([heading]), ...values); };
+    section(spokenLabels.summary, clean([result.summary]));
+    section(spokenLabels.improvements, clean((result.improvements || []).flatMap(item => [item.title, item.detail])));
+    const comparisons = ReviewCards.analysisPairs(result).flatMap(item => {
+      const body = [];
+      if (clean([item.before]).length) body.push(...clean([spokenLabels.before, item.before]));
+      if (clean([item.after]).length) body.push(...clean([spokenLabels.after, item.after]));
+      const grammar = clean([item.grammarIssue, item.grammarExplanation, item.grammarRule, item.grammarExample]);
+      if (grammar.length) body.push(...clean([spokenLabels.grammar]), ...grammar);
+      return body.length ? [...clean([item.label]), ...body] : [];
+    });
+    section(spokenLabels.comparisons, comparisons);
+    return texts;
   }
   function renderCoachReportHtml(result, options) {
     const { addedIds = [], labels, speechLabels, speechInfo, escapeHtml,

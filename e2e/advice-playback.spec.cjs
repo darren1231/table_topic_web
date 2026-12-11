@@ -10,7 +10,7 @@ async function stubSpeech(page, autoEnd = false) {
       paused: false, getVoices: () => [], addEventListener() {}, removeEventListener() {},
       speak(utterance) {
         state.current = utterance;
-        state.spoken.push({ text: utterance.text, language: utterance.lang, rate: utterance.rate });
+        state.spoken.push({ text: utterance.text, language: utterance.lang, rate: utterance.rate, startedAt: performance.now() });
         if (auto) setTimeout(() => utterance.onend?.(), 0);
       },
       cancel() { state.current = null; }, pause() { this.paused = true; }, resume() { this.paused = false; },
@@ -42,12 +42,19 @@ test('all advice speaks in report order with actual mixed languages, excluding t
   await expect(page.locator('#coachReport [data-advice-play]')).toHaveText('▶ Play all advice');
   await page.locator('#coachReport [data-advice-play]').click();
   const expected = [
-    ['總評', 'zh-TW'], ['Summary.', 'en-US'], ['重點', 'zh-TW'], ['Try examples.', 'en-US'],
-    ['I is ready.', 'en-US'], ['I am ready.', 'en-US'], ['一致性', 'zh-TW'], ['Use am.', 'en-US'],
+    ['Coach overview', 'en-US'], ['總評', 'zh-TW'], ['Summary.', 'en-US'],
+    ['Step-by-step improvements', 'en-US'], ['重點', 'zh-TW'], ['Try examples.', 'en-US'],
+    ['Before and after', 'en-US'], ['Original sentence', 'en-US'], ['I is ready.', 'en-US'],
+    ['Improved sentence', 'en-US'], ['I am ready.', 'en-US'], ['Grammar notes', 'en-US'],
+    ['一致性', 'zh-TW'], ['Use am.', 'en-US'],
     ['主詞搭配', 'zh-TW'], ['I am happy.', 'en-US'],
   ];
   await expect.poll(() => page.evaluate(() => window.__adviceSpeech.spoken.map(item => [item.text, item.language])),
-    { timeout: 15000 }).toEqual(expected);
+    { timeout: 20000 }).toEqual(expected);
+  const times = await page.evaluate(() => window.__adviceSpeech.spoken.map(item => item.startedAt));
+  expect(times[1] - times[0]).toBeGreaterThanOrEqual(500);
+  expect(times[8] - times[7]).toBeGreaterThanOrEqual(500);
+  expect(times[10] - times[9]).toBeGreaterThanOrEqual(500);
   await expect(page.locator('#coachReport [data-advice-stop]')).toBeDisabled();
   await expect(page.locator('#wakeLockStatus')).toBeHidden();
 });
