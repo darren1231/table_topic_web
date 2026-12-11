@@ -62,3 +62,32 @@ test('analysis report and history detail render safe speech metrics with a perso
   assert.match(detail, /Speech metrics/);
   assert.match(detail, /120 words\/min/);
 });
+test('advice text follows report order, skips empty fields and excludes the complete manuscript', () => {
+  const { adviceTexts } = require('../public/practice-report.js');
+  const result = { summary: '教練總評。', rewritten: 'DO NOT READ THIS',
+    improvements: [{ title: '重點', detail: 'Use examples.' }, { title: ' ', detail: '' }],
+    comparisons: [{ before: 'I is ready.', after: 'I am ready.', grammarIssue: '一致性',
+      grammarExplanation: 'Use am.', grammarRule: '主詞搭配', grammarExample: 'I am happy.' }, {}],
+    grammarCorrections: [{ original: 'He go.', corrected: 'He goes.', isCorrect: false, explanation: 'Third person.' }] };
+  const before = structuredClone(result);
+  assert.deepEqual(adviceTexts(result), ['教練總評', '教練總評。', '逐點改進', '重點', 'Use examples.',
+    '原句與優化句對照', '原句', 'I is ready.', '改善句', 'I am ready.', '文法說明',
+    '一致性', 'Use am.', '主詞搭配', 'I am happy.', '原句', 'He go.', '改善句', 'He goes.', '文法說明', 'Third person.']);
+  assert.deepEqual(adviceTexts({}), []);
+  assert.deepEqual(result, before);
+});
+test('report adds advice play and stop controls separately from the unchanged manuscript controls', () => {
+  const html = renderCoachReportHtml({ summary: 'Advice.', rewritten: 'Manuscript.' }, { labels, escapeHtml });
+  assert.match(html, /data-advice-play/);
+  assert.match(html, /data-advice-stop disabled/);
+  assert.equal((html.match(/data-speech-play/g) || []).length, 1);
+});
+
+test('spoken headings use supplied locale labels and omit headings for empty sections', () => {
+  const { adviceTexts } = require('../public/practice-report.js');
+  const spokenLabels = { summary: 'Overview', improvements: 'Improvements', comparisons: 'Comparison',
+    before: 'Original sentence', after: 'Improved sentence', grammar: 'Grammar notes' };
+  assert.deepEqual(adviceTexts({ comparisons: [{ label: 'Opening', before: 'Old.', after: 'New.' }] }, spokenLabels),
+    ['Comparison', 'Opening', 'Original sentence', 'Old.', 'Improved sentence', 'New.']);
+  assert.deepEqual(adviceTexts({ summary: ' ', improvements: [{}], comparisons: [{}] }, spokenLabels), []);
+});

@@ -34,3 +34,17 @@ test('speech utilities preserve chunking, language, voices, and queue behavior',
 
   assert.equal(SpeechUtils.normalizeSpeechText('In 2026, 25% need 1–2 U.S. examples.','en-US'),'In 2026, 25 percent need 1 to 2 U.S. examples.','safe number, percent, range, and abbreviation normalization');
 });
+test('advice chunks detect actual mixed content languages and retain selected-language fallback', () => {
+  const chunks = SpeechUtils.buildAdviceChunks(['中文 English 中文。', 'Hello.', 'مرحبا world مرحبا'],
+    { language: 'en-US', rate: 1 });
+  assert.deepEqual(chunks.map(chunk => chunk.language), ['zh-TW', 'en-US', 'zh-TW', 'en-US', 'ar', 'en-US', 'ar']);
+  assert.deepEqual(SpeechUtils.buildAdviceChunks(['123'], { language: 'ja-JP', rate: 1 }).map(chunk => chunk.language), ['ja-JP']);
+});
+
+test('advice headings and sentence labels finish with a pause before their content', () => {
+  const chunks = SpeechUtils.buildAdviceChunks(['原句', 'I was ready.', '改善句', 'I am ready.'],
+    { language: 'en-US', rate: .9 });
+  assert.deepEqual(chunks.map(chunk => chunk.text), ['原句', 'I was ready.', '改善句', 'I am ready.']);
+  assert.equal(chunks[0].pauseMs, 525);
+  assert.equal(chunks[2].pauseMs, 525);
+});

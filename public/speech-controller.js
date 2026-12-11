@@ -7,7 +7,15 @@
     t, ui, toast, setTimeout = globalThis.setTimeout,
     clearTimeout = globalThis.clearTimeout }) {
     let settings = readSettings(), utterance = null, controls = null, chunks = [];
-    let holdsWakeLock = false;
+    let holdsWakeLock = false, playingAdvice = false, playIsAdvice = false, listening = false;
+    const bindings = new Map();
+    const onVisibility = () => { if (document.visibilityState === 'hidden') stopAll(); };
+    function listenForExit() {
+      if (listening) return;
+      listening = true;
+      document.addEventListener?.('visibilitychange', onVisibility);
+      document.defaultView?.addEventListener('pagehide', stopAll);
+    }
     let queue = SpeechUtils.createQueueState(), voicesChanged = null;
     let playButton = null, stopButton = null, voiceSelect = null, rateSelect = null;
     function acquireSpeechLock() {
@@ -21,7 +29,11 @@
       wakeLock.release('speech');
     }
     function resetControls() {
-      if (playButton) playButton.textContent = `▶ ${ui('朗讀', 'Listen')}`;
+      if (playButton) {
+        playButton.textContent = playIsAdvice ? `▶ ${t('speech.advicePlay')}` : `▶ ${ui('朗讀', 'Listen')}`;
+        if (playIsAdvice) playButton.disabled = false;
+      }
+      playingAdvice = false;
       if (stopButton) stopButton.disabled = true;
       controls = null;
       utterance = null;
@@ -66,8 +78,11 @@
         return;
       }
       const next = new SpeechSynthesisUtterance(chunk.text);
-      const voice = SpeechUtils.selectVoice(speechSynthesis.getVoices(), chunk.language,
-        settings.voiceURI);
+      const available = speechSynthesis.getVoices();
+      const voice = playingAdvice && chunk.language === 'ar'
+        ? available.find(voice => voice.lang.split('-')[0] === 'ar' && voice.voiceURI === settings.voiceURI)
+          || available.find(voice => voice.lang.split('-')[0] === 'ar')
+        : SpeechUtils.selectVoice(available, chunk.language, settings.voiceURI);
       next.lang = chunk.language;
       next.rate = chunk.rate;
       if (voice) next.voice = voice;
@@ -88,15 +103,21 @@
       };
       next.onend = advance;
       next.onerror = event => {
+        if (finished || queue.id !== queueId || queue.stopped) return;
+        if (playingAdvice) { if (queue.id === queueId) stopAll(); return; }
         if (event.error !== 'canceled' && event.error !== 'interrupted') advance();
       };
-      speechSynthesis.speak(next);
+      try { speechSynthesis.speak(next); }
+      catch (error) { if (playingAdvice) stopAll(); else throw error; }
     }
     function persistSettings(next) {
       settings = next;
       writeSettings({ ...next });
     }
-    function bind(container, { text, language }) {
+    function bind(container, { text, language, adviceTexts = [] }) {
+      bindings.get(container)?.();
+      if (controls) stopAll();
+      listenForExit();
       if (voicesChanged) speechSynthesis?.removeEventListener('voiceschanged', voicesChanged);
       voicesChanged = null;
       const actionBar = container.querySelector('.speech-actions');
@@ -104,14 +125,17 @@
       const stop = actionBar?.querySelector('[data-speech-stop]');
       const voice = container.querySelector('[data-speech-voice]');
       const rate = container.querySelector('[data-speech-rate]');
+      const advicePlay = container.querySelector('[data-advice-play]');
+      const adviceStop = container.querySelector('[data-advice-stop]');
       if (!actionBar || !play || !stop) return;
       if (!speechSynthesis || !SpeechSynthesisUtterance) {
         play.disabled = true;
+        if (advicePlay) advicePlay.disabled = true;
         play.textContent = ui('無法播放朗讀', 'Playback unavailable');
         return;
       }
       settings = readSettings();
-      playButton = play;
+      playButton = play; playIsAdvice = false;
       stopButton = stop;
       voiceSelect = voice;
       rateSelect = rate;
@@ -156,7 +180,7 @@
           rate: Number(rate.value) || 0.9 });
         queue = SpeechUtils.createQueueState(queue.id + 1);
         controls = actionBar;
-        playButton = play;
+        playButton = play; playIsAdvice = false;
         stopButton = stop;
         voiceSelect = voice;
         rateSelect = rate;
@@ -166,15 +190,41 @@
         playNextChunk();
       };
       stop.onclick = stopAll;
+      if (advicePlay && adviceStop) {
+        advicePlay.disabled = !adviceTexts.length;
+        advicePlay.onclick = () => {
+          stopAll();
+          settings = { ...settings, voiceURI: voice.value };
+          chunks = SpeechUtils.buildAdviceChunks(adviceTexts, { language, rate: Number(rate.value) || .9 });
+          if (!chunks.length) return;
+          queue = SpeechUtils.createQueueState(queue.id + 1);
+          controls = advicePlay; playingAdvice = true;
+          playButton = advicePlay; playIsAdvice = true; stopButton = adviceStop;
+          advicePlay.disabled = true; adviceStop.disabled = false;
+          acquireSpeechLock(); playNextChunk();
+        };
+        adviceStop.onclick = stopAll;
+      }
+      const handlers = [[play, 'onclick'], [stop, 'onclick'], [voice, 'onchange'], [rate, 'onchange'],
+        [advicePlay, 'onclick'], [adviceStop, 'onclick']].filter(([node]) => node)
+        .map(([node, key]) => [node, key, node[key]]);
+      const stopBound = () => { if (controls === actionBar || controls === advicePlay) stopAll(); };
+      const dialog = container.closest?.('dialog');
+      dialog?.addEventListener('close', stopBound);
+      bindings.set(container, () => {
+        stopBound();
+        dialog?.removeEventListener('close', stopBound);
+        handlers.forEach(([node, key, handler]) => { if (node[key] === handler) node[key] = null; });
+      });
     }
     function dispose() {
       if (voicesChanged) speechSynthesis?.removeEventListener('voiceschanged', voicesChanged);
-      if (playButton) playButton.onclick = null;
-      if (stopButton) stopButton.onclick = null;
-      if (voiceSelect) voiceSelect.onchange = null;
-      if (rateSelect) rateSelect.onchange = null;
       voicesChanged = null;
       stopAll();
+      bindings.forEach(cleanup => cleanup()); bindings.clear();
+      document.removeEventListener?.('visibilitychange', onVisibility);
+      document.defaultView?.removeEventListener('pagehide', stopAll);
+      listening = false;
       playButton = stopButton = voiceSelect = rateSelect = null;
     }
     return { bind, stopAll, dispose };

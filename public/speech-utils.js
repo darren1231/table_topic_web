@@ -62,6 +62,18 @@
     return chunks;
   }
 
+  // Advice-only extension: keep manuscript normalization and chunking unchanged.
+  function buildAdviceChunks(texts, { language = 'en-US', rate = .9 } = {}) {
+    return texts.flatMap(text => {
+      const parts = String(text || '').match(/[\u0600-\u06ff][\u0600-\u06ff\s\d.,!?؛:]*|[^\u0600-\u06ff]+/g) || [];
+      return parts.flatMap(part => {
+        const arabic = /[\u0600-\u06ff]/.test(part);
+        return buildSpeechChunks(part, { language, rate }).map(chunk => ({ ...chunk,
+          language: arabic || language === 'ar' && !/[A-Za-z\u3040-\u30ff\u3400-\u9fff]/.test(chunk.text)
+            ? 'ar' : chunk.language }));
+      });
+    });
+  }
   function voiceSupportsLanguage(voice,language){return languageBase(voice?.lang)===languageBase(normalizeLanguage(language));}
   function selectVoice(voices,language,preferredURI=''){
     const available=Array.isArray(voices)?voices:[],target=normalizeLanguage(language),preferred=available.find(voice=>voice.voiceURI===preferredURI&&voiceSupportsLanguage(voice,target));
@@ -72,5 +84,5 @@
   function createQueueState(id=0){return {id,index:0,stopped:false,paused:false,timeoutId:null};}
   function resetQueueState(queue){return {id:(queue?.id||0)+1,index:0,stopped:true,paused:false,timeoutId:null};}
 
-  return {normalizeSpeechText,detectTextLanguage,splitLanguageRuns,splitSentences,buildSpeechChunks,voiceSupportsLanguage,selectVoice,createQueueState,resetQueueState};
+  return {buildAdviceChunks,normalizeSpeechText,detectTextLanguage,splitLanguageRuns,splitSentences,buildSpeechChunks,voiceSupportsLanguage,selectVoice,createQueueState,resetQueueState};
 });

@@ -48,7 +48,7 @@
     return { rawText, source, speech };
   }
   function createPracticeController({ document, coach, recorder, repository, renderReportHtml,
-    renderHistoryHtml, renderLegacyFeedbackHtml, renderRawResponse, bindSpeech,
+    renderHistoryHtml, renderLegacyFeedbackHtml, renderRawResponse, bindSpeech, buildAdviceTexts,
     normalizeResult, createReviewCardDraft, confirm,
     stats, refreshHistory, review, practiceScriptActions, getLanguage, activeTranscriptionMode,
     updateCharCount, applyUiLanguage, makeId, localDateKey, speechMetrics, now = () => new Date(),
@@ -280,7 +280,10 @@
       container.querySelectorAll('[data-review-index]').forEach(input => {
         input.onchange = () => toggleReviewCard(normalized, input.dataset.reviewIndex, input);
       });
-      bindSpeech(container, normalized);
+      bindSpeech(container, normalized, buildAdviceTexts(normalized, {
+        summary: t('ui.049'), improvements: t('ui.050'), comparisons: t('ui.051'),
+        before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes')
+      }));
       applyUiLanguage();
       return normalized;
     }
