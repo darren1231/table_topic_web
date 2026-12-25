@@ -1,9 +1,9 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./review-cards.js'),
-      require('./review-card-presentation.js'));
-  } else root.ReviewUI = factory(root.ReviewCards, root.ReviewCardPresentation);
-})(globalThis, function (ReviewCards, Presentation) {
+      require('./review-card-presentation.js'), require('./practice-data.js'));
+  } else root.ReviewUI = factory(root.ReviewCards, root.ReviewCardPresentation, root.PracticeData);
+})(globalThis, function (ReviewCards, Presentation, Data) {
   function createReviewController({ document, repository, t, ui, toast, confirm, now,
     getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId, playTexts, stopPlayback }) {
     const state = { language: 'all', revealed: false, page: 1, pageSize: 20,
@@ -29,6 +29,33 @@
       languageLabel: code => Presentation.languageLabel(code, languageNames()),
       styleLabel: style => t(`translation.style.${style}`), noteLabel: t('translation.note'),
     });
+    const sideLabels = card => Presentation.cardLabels(card, { before: t('speech.originalSentence'),
+      after: t('speech.improvedSentence'), front: t('notes.front'), back: t('notes.back') });
+    function openNoteCard({ topic = '', question = '', language = getLocale() } = {}) {
+      if (!initialized) return;
+      $('#noteBefore').value = question;
+      $('#noteAfter').value = '';
+      $('#noteTopic').value = topic;
+      $('#noteQuestion').value = question;
+      $('#noteLanguage').innerHTML = Presentation.languageOptions(language, languageNames());
+      $('#noteLanguage').value = language;
+      $('#noteTags').value = '';
+      $('#noteError').textContent = '';
+      $('#noteCardDialog').showModal();
+      $('#noteBefore').focus();
+    }
+    function saveNoteCard() {
+      const fields = { before: $('#noteBefore').value, after: $('#noteAfter').value,
+        language: $('#noteLanguage').value, topic: $('#noteTopic').value, question: $('#noteQuestion').value,
+        tags: [...new Set($('#noteTags').value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))] };
+      const issue = Data.noteCardIssue(fields);
+      if (issue) { $('#noteError').textContent = t(issue); return; }
+      try {
+        const outcome = repository.addNoteCard(fields, { now });
+        if (outcome.status !== 'added') { $('#noteError').textContent = t('review.saveFailed'); return; }
+      } catch (error) { $('#noteError').textContent = t(error.messageKey || 'review.saveFailed'); return; }
+      $('#noteCardDialog').close(); state.revealed = false; renderReview(); toast(t('notes.saved'));
+    }
     const filters = () => ({ reviewLanguage: state.language, libraryStatus: state.status,
       librarySearch: state.search, libraryDateType: state.dateType,
       libraryDateFrom: state.dateFrom, libraryDateTo: state.dateTo,
@@ -53,7 +80,8 @@
     function playCard(card) {
       if (playing) return;
       const texts = Presentation.reviewSpeechTexts(card, {
-        before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes') });
+        before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes'),
+        front: t('notes.front'), back: t('notes.back') });
       if (!texts.length) { updatePlaybackControls(); return; }
       const revision = ++playbackRevision;
       playing = true; updatePlaybackControls();
@@ -125,25 +153,31 @@
           + `<h2>${t('review.doneToday')}</h2><p>${t('review.newCards')}</p></div>`;
       } else {
         const labels = presentationLabels();
+        const sides = sideLabels(card);
+        const literal = card.sourceType === 'note' ? ' translate="no"' : '';
         const answer = state.revealed
-          ? `<div class="review-answer"><small>${t('review.suggested')}</small>`
-            + `<p>${escapeHtml(card.after)}</p></div>`
+          ? `<div class="review-answer"><small>${card.sourceType === 'note' ? escapeHtml(sides.after) : t('review.suggested')}</small>`
+            + `<p${literal}>${escapeHtml(card.after)}</p></div>`
             + Presentation.translationNoteHtml(card, labels) + reviewGrammar(card)
             + `<div class="rating-row">${['again', 'hard', 'good', 'easy'].map(rating =>
               `<button class="rating-button rating-${rating}" data-rating="${rating}">`
               + `${t(`review.${rating}`)}</button>`).join('')}</div>`
-          : `<button class="primary reveal-button" id="revealAnswerButton">${t('review.reveal')}</button>`;
+          : `<button class="primary reveal-button" id="revealAnswerButton">`
+            + `${t(card.sourceType === 'note' ? 'notes.reveal' : 'review.reveal')}</button>`;
         $('#reviewSession').innerHTML = `<div class="review-card-header">`
-          + `<span>${escapeHtml(card.topic || t('review.speakingPractice'))}</span>`
+          + `<span${card.topic ? literal : ''}>`
+          + `${escapeHtml(card.topic || t(card.sourceType === 'note' ? 'notes.title' : 'review.speakingPractice'))}</span>`
           + `<span>${due.length} ${t('review.dueUnit')}</span></div>`
-          + `<p>${escapeHtml(card.question || '')}</p>`
-          + `<div class="review-prompt">${escapeHtml(card.before || '')}</div>`
+          + `<p${literal}>${escapeHtml(card.question || '')}</p>`
+          + `${card.sourceType === 'note' ? `<small>${escapeHtml(sides.before)}</small>` : ''}`
+          + `<div class="review-prompt"${literal}>${escapeHtml(card.before || '')}</div>`
           + Presentation.translationMetaHtml(card, labels)
           + `<div class="advice-actions review-playback-actions">`
           + `<button type="button" id="reviewPlayCardButton" aria-describedby="reviewPlaybackHelp">`
           + `▶ ${escapeHtml(t('review.playCard'))}</button>`
           + `<button type="button" id="reviewStopPlaybackButton" disabled>■ ${escapeHtml(t('review.stopPlayback'))}</button></div>`
-          + `<p class="speech-note" id="reviewPlaybackHelp">${escapeHtml(t('review.playbackHelp'))}</p>` + answer;
+          + `<p class="speech-note" id="reviewPlaybackHelp">`
+          + `${escapeHtml(t(card.sourceType === 'note' ? 'notes.playbackHelp' : 'review.playbackHelp'))}</p>` + answer;
         updatePlaybackControls();
         bind($('#reviewPlayCardButton'), 'click', () => playCard(card), reviewCleanups);
         bind($('#reviewStopPlaybackButton'), 'click', stopReviewPlayback, reviewCleanups);
@@ -172,10 +206,12 @@
         + `${escapeHtml(dateText(event.nextDueAt))}</span></li>`).join('')}</ol>`;
     }
     function renderCard(card) {
+      const sides = sideLabels(card);
+      const literal = card.sourceType === 'note' ? ' translate="no"' : '';
       const selected = state.selected.has(card.id);
       const language = Presentation.languageLabel(card.language, languageNames());
       const source = Presentation.translationSourceLabel(card, t('translation.source'));
-      const label = card.sourceType === 'translation'
+      const label = card.sourceType === 'note' ? card.label || card.topic || t('notes.title') : card.sourceType === 'translation'
         ? t(`translation.style.${card.translationStyle}`)
         : card.label || card.topic || ui('未命名卡片', 'Untitled card');
       const note = card.translationNote ? `<div class="translation-library-note">`
@@ -192,17 +228,17 @@
           + `${card.status === 'archived' ? ui('重新啟用', 'Activate') : ui('封存', 'Archive')}</button>`
           + `<button class="danger-text" data-library-trash="`
           + `${escapeHtml(safeDataId(card.id))}">${ui('移至垃圾桶', 'Move to trash')}</button>`;
-      const tags = (card.tags || []).map(tag => `<span>${escapeHtml(tag)}</span>`).join('');
+      const tags = (card.tags || []).map(tag => `<span${literal}>${escapeHtml(tag)}</span>`).join('');
       return `<article class="library-card-rich ${selected ? 'selected' : ''}">`
         + `<div class="library-card-select"><input type="checkbox" data-library-select="`
         + `${escapeHtml(safeDataId(card.id))}" ${selected ? 'checked' : ''}></div>`
         + `<div class="library-card-main"><div class="library-card-head"><div>`
         + `<span class="library-status status-${safeClass(card.status, ['active', 'archived', 'trashed'], 'active')}">`
-        + `${statusLabel(card.status)}</span><strong>${escapeHtml(label)}</strong> ${source}`
+        + `${statusLabel(card.status)}</span><strong${card.label || card.topic ? literal : ''}>${escapeHtml(label)}</strong> ${source}`
         + `</div><span class="language-count">${escapeHtml(language)}</span></div>`
-        + `<div class="library-sentence-pair"><p><small>${ui('原句', 'Before')}</small>`
-        + `${escapeHtml(card.before || '')}</p><p><small>${ui('改善後', 'After')}</small>`
-        + `${escapeHtml(card.after || '')}</p></div>${tags ? `<div class="library-tags">${tags}</div>` : ''}`
+        + `<div class="library-sentence-pair"><p><small>${escapeHtml(sides.before)}</small>`
+        + `<span${literal}>${escapeHtml(card.before || '')}</span></p><p><small>${escapeHtml(sides.after)}</small>`
+        + `<span${literal}>${escapeHtml(card.after || '')}</span></p></div>${tags ? `<div class="library-tags">${tags}</div>` : ''}`
         + `<div class="library-card-meta"><span>${ui('加入', 'Added')} ${escapeHtml(dateText(card.createdAt))}</span>`
         + `<span>${ui('下次複習', 'Next review')} ${escapeHtml(dateText(card.dueAt))}</span>`
         + `<span>${ui('上次複習', 'Last reviewed')} ${escapeHtml(dateText(card.lastReviewedAt))}</span>`
@@ -212,7 +248,7 @@
         + `</div><details class="library-card-details"><summary>`
         + `${ui('檢視詳細資料與複習紀錄', 'View details and review history')}</summary>`
         + `<div class="library-detail-grid"><div><h4>${ui('來源問題', 'Source question')}</h4>`
-        + `<p>${escapeHtml(card.question || ui('沒有保存問題', 'No saved question'))}</p></div>${note}`
+        + `<p${card.question ? literal : ''}>${escapeHtml(card.question || ui('沒有保存問題', 'No saved question'))}</p></div>${note}`
         + `<div><h4>${ui('排程', 'Schedule')}</h4><p>${ui('間隔', 'Interval')}: `
         + `${finiteNumber(card.intervalDays || 0)} ${ui('天', 'days')} · `
         + `${ui('複習次數', 'Reviews')}: ${finiteNumber(card.repetitions || 0)}</p></div>`
@@ -297,6 +333,9 @@
       $('#libraryEditTags').value = (card.tags || []).join(', ');
       $('#libraryEditBefore').value = card.before || '';
       $('#libraryEditAfter').value = card.after || '';
+      const sides = sideLabels(card);
+      $('#libraryEditBeforeLabel').textContent = sides.before;
+      $('#libraryEditAfterLabel').textContent = sides.after;
       $('#libraryEditGrammarIssue').value = card.grammarIssue || '';
       $('#libraryEditGrammarExplanation').value = card.grammarExplanation || '';
       $('#libraryEditGrammarRule').value = card.grammarRule || '';
@@ -309,10 +348,17 @@
       $('#libraryEditDialog').showModal();
     }
     function saveEditor() {
-      const before = $('#libraryEditBefore').value.trim();
-      const after = $('#libraryEditAfter').value.trim();
       const id = $('#libraryEditId').value;
-      const queued = snapshot().reviewCards.find(card => card.id === id)?.introducedAt === null;
+      const card = snapshot().reviewCards.find(card => card.id === id);
+      if (!card) return;
+      const isNote = card.sourceType === 'note';
+      const before = isNote ? $('#libraryEditBefore').value : $('#libraryEditBefore').value.trim();
+      const after = isNote ? $('#libraryEditAfter').value : $('#libraryEditAfter').value.trim();
+      if (isNote) {
+        const issue = Data.noteCardIssue({ before, after, language: $('#libraryEditLanguage').value });
+        if (issue) { toast(t(issue)); return; }
+      }
+      const queued = card.introducedAt === null;
       const dueValue = $('#libraryEditDueAt').value;
       const due = new Date(dueValue);
       if (!before || !after || (!queued || dueValue) && Number.isNaN(due.getTime())) {
@@ -320,7 +366,8 @@
           'Complete the original sentence, improved sentence, and review date'));
         return;
       }
-      const outcome = repository.updateCard(id, {
+      let outcome;
+      try { outcome = repository.updateCard(id, {
         label: $('#libraryEditLabel').value.trim(), language: $('#libraryEditLanguage').value,
         topic: $('#libraryEditTopic').value.trim(),
         tags: [...new Set($('#libraryEditTags').value.split(/[\u002c\uFF0C]/)
@@ -330,7 +377,7 @@
         grammarRule: $('#libraryEditGrammarRule').value.trim(),
         grammarExample: $('#libraryEditGrammarExample').value.trim(),
         status: $('#libraryEditStatus').value, dueAt: dueValue ? due.toISOString() : null,
-      }, { now });
+      }, { now }); } catch { toast(t('review.saveFailed')); return; }
       if (outcome.status !== 'updated') return;
       $('#libraryEditDialog').close(); changed();
       toast(ui('複習卡已更新', 'Review card updated'));
@@ -379,6 +426,9 @@
       if (initialized) return;
       initialized = true;
       const controls = [
+        ['#addNoteButton', 'click', () => openNoteCard()],
+        ['#noteSaveButton', 'click', saveNoteCard],
+        ['#noteCancelButton', 'click', () => $('#noteCardDialog').close()],
         ['#newCardsPerDay', 'change', event => {
           const value = Number(event.target.value);
           if (!event.target.value.trim() || !Number.isInteger(value) || value < 0 || value > 200) {
@@ -434,13 +484,14 @@
     }
     function dispose() {
       stopReviewPlayback();
+      $('#noteCardDialog')?.close();
       cleanups.splice(0).forEach(cleanup => cleanup());
       clearBindings(reviewCleanups);
       clearBindings(libraryCleanups);
       initialized = false;
     }
     return { initialize, dispose, render: renderReview, refreshBadge: updateBadge,
-      trashCards: trash, restoreCards: restore };
+      trashCards: trash, restoreCards: restore, openNoteCard };
   }
   return { createReviewController };
 });

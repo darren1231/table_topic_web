@@ -98,6 +98,16 @@ test('i18n apply currently translates user text matching an interface message', 
   assert.equal(userText.nodeValue, 'Start');
 });
 
+test('literal note content keeps its text when it matches an interface translation', async () => {
+  const userText = text('開始'), label = text('開始');
+  const body = element('body', {}, element('p', { translate: 'no' }, element('span', {}, userText)), label);
+  const { i18n } = loadI18n({ catalogs: catalogs(), body });
+  await i18n.ready; i18n.setLocale('en-US'); i18n.apply();
+  assert.equal(userText.nodeValue, '開始'); assert.equal(label.nodeValue, 'Start');
+  i18n.setLocale('ja-JP'); i18n.apply();
+  assert.equal(userText.nodeValue, '開始'); assert.equal(label.nodeValue, '開始する');
+});
+
 for (const failedLocale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
   test(`i18n ready rejects when ${failedLocale} fails to load`, async () => {
     const data = catalogs();

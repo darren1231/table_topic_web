@@ -107,6 +107,7 @@ const practiceScriptActions = PracticeScriptActions.create({ repository: practic
   getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
   notifyStale: () => toast(t('practice.resultDiscarded')) });
 const reviewRepository = {
+  addNoteCard: (...args) => practiceRepository.addNoteCard(...args),
   getSnapshot: () => practiceRepository.getReadOnlySnapshot(),
   setNewCardsPerDay: value => practiceRepository.setNewCardsPerDay(value),
   rateCard: (...args) => practiceRepository.rateCard(...args),
@@ -349,6 +350,7 @@ practiceController = PracticeController.createPracticeController({
   }),
   normalizeResult: normalizeCoachResult,
   createReviewCardDraft: draft => ReviewCards.createCardDraft(draft),
+  openNoteCard: reviewController.openNoteCard,
   confirm: message => confirm(message),
   stats: { renderStats: updateStats, renderCalendar },
   refreshHistory: renderHistory,

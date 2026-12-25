@@ -63,13 +63,19 @@
     return activeLocale !== fallbackLocale && fallback ? fallback : source;
   }
 
+  function literalContent(element) {
+    for (let current = element; current; current = current.parentElement) {
+      if (current.getAttribute?.('translate') === 'no') return true;
+    }
+    return false;
+  }
   function apply(root = document.body) {
     const messageKeys = sourceIndex('messages');
     const placeholderKeys = sourceIndex('placeholders');
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
-      if (['SCRIPT', 'STYLE'].includes(node.parentElement?.tagName)) continue;
+      if (['SCRIPT', 'STYLE'].includes(node.parentElement?.tagName) || literalContent(node.parentElement)) continue;
       const raw = node.nodeValue;
       const binding = textBindings.get(node);
       const source = binding?.source || raw.trim();
@@ -82,6 +88,7 @@
       if (translated !== raw) node.nodeValue = translated;
     }
     root.querySelectorAll('[placeholder]').forEach(element => {
+      if (literalContent(element)) return;
       const binding = placeholderBindings.get(element);
       const current = element.placeholder;
       const key = keyForValue(current, 'placeholders') || binding?.key;
@@ -93,6 +100,7 @@
         ?? source;
     });
     root.querySelectorAll('[title], [aria-label]').forEach(element => {
+      if (literalContent(element)) return;
       ['title', 'aria-label'].forEach(attribute => {
         if (!element.hasAttribute(attribute)) return;
         const sourceAttribute = `data-i18n-${attribute}-source`;

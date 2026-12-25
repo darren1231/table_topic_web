@@ -7,7 +7,9 @@ function fixture({ failKey, cloudResult = true } = {}) {
   const values = new Map([['practice', '{"history":[{"id":"old"}]}'], ['ai', '{"activeId":"old"}'], ['language', 'en-US']]);
   const old = [...values], commits = [], messages = [], timers = new Map();
   let timerId = 0, cloudCalls = 0, failed = false;
-  const imported = { practice: { history: [{ id: 'new' }] }, aiSettings: { activeId: 'new' }, language: 'ja-JP' };
+  const imported = { practice: { history: [{ id: 'new' }], reviewCards: [{ id: 'note', sourceType: 'note',
+    before: 'Concept\nQuestion', after: 'Pasted\nExplanation', language: 'ja-JP', introducedAt: null, dueAt: null }] },
+    aiSettings: { activeId: 'new' }, language: 'ja-JP' };
   const nodes = new Map();
   const document = { getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), { value: '', textContent: '', disabled: false,
@@ -62,10 +64,13 @@ test('cloud rejection keeps the local commit in memory and retry sends the lates
   assert.deepEqual(JSON.parse(f.values.get('practice')), f.commits[0].practice);
   assert.ok(f.messages.at(-1).includes('backup.import.pending'));
   let retried;
-  f.values.set('practice', '{"history":[{"id":"new"},{"id":"edited"}]}');
+  const latest = JSON.parse(f.values.get('practice'));
+  latest.history.push({ id: 'edited' });
+  f.values.set('practice', JSON.stringify(latest));
   f.cloud.replaceData = async value => { retried = value; return true; };
   await f.importer.retry();
   assert.deepEqual(retried.history.map(row => row.id), ['new', 'edited']);
+  assert.deepEqual(retried.reviewCards, f.imported.practice.reviewCards);
   assert.ok(f.messages.at(-1).includes('backup.import.synced'));
 });
 

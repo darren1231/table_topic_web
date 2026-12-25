@@ -36,7 +36,7 @@
       card.status ||= 'active';
       card.tags = Array.isArray(card.tags) ? card.tags : [];
       card.updatedAt ||= card.createdAt || new Date().toISOString();
-      if (card.sourceType === 'translation' || card.grammarIssue || card.grammarExplanation || card.language !== 'en-US') return;
+      if (['translation', 'note'].includes(card.sourceType) || card.grammarIssue || card.grammarExplanation || card.language !== 'en-US') return;
       const history = saved.history.find(item => item.id === card.sourceHistoryId);
       const metrics = history?.metrics || {};
       const candidates = [...(Array.isArray(metrics.comparisons) ? metrics.comparisons : []),
@@ -136,6 +136,14 @@
       && (entry.metrics === undefined || coachResult(entry.metrics))
       && (entry.speechMetrics === undefined || speechMetrics(entry.speechMetrics));
   }
+  function noteCardIssue(card) {
+    if (typeof card.before !== 'string' || !card.before.trim()) return 'notes.frontRequired';
+    if (Array.from(card.before).length > 300) return 'notes.frontTooLong';
+    if (typeof card.after !== 'string' || !card.after.trim()) return 'notes.backRequired';
+    if (Array.from(card.after).length > 2000) return 'notes.backTooLong';
+    if (!['zh-TW', 'en-US', 'ja-JP', 'ar'].includes(card.language)) return 'notes.languageInvalid';
+    return null;
+  }
   function reviewCard(card) {
     if (!isRecord(card) || !strings(card, ['id', 'before', 'after', 'language', 'topic', 'question', 'label', 'sourceType',
       'sourceHistoryId', 'sourceScriptId', 'sourceParagraphId', 'sourceAnalysisId', 'grammarIssue', 'grammarExplanation', 'grammarRule', 'grammarExample'])
@@ -149,6 +157,7 @@
       || !choice(card, 'previousStatus', ['active', 'archived']) || card.tags !== undefined && !textList(card.tags)) return false;
     if (card.lastReviewedAt !== undefined && card.lastReviewedAt !== null && !dates(card, ['lastReviewedAt'])) return false;
     if (!choice(card, 'lastRating', [null, 'again', 'hard', 'good', 'easy'])) return false;
+    if (card.sourceType === 'note' && noteCardIssue(card)) return false;
     if (card.sourceType === 'translation' && (Array.from(card.before).length > 300 || Array.from(card.after).length > 1200)) return false;
     return choice(card, 'translationStyle', ['formal', 'conversational', 'concise'])
       && strings(card, ['translationNote', 'explanationLanguage'])
@@ -259,5 +268,5 @@
   }
   const requireBackup = text => parseBackup(text, { throwOnInvalid: true });
   return { ensureDataSchema, buildBackup, backupFilename, parseBackup, requireBackup,
-    validatePractice, validateStartupPractice, validateAiSettings, validateSpeechSettings };
+    validatePractice, validateStartupPractice, validateAiSettings, validateSpeechSettings, noteCardIssue };
 });

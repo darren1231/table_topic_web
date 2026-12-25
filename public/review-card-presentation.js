@@ -36,15 +36,20 @@
       ? `<span class="translation-source-badge">${escapeHtml(label)}</span>` : '';
   }
 
+  function cardLabels(card, labels) {
+    return card.sourceType === 'note' ? { before: labels.front, after: labels.back }
+      : { before: labels.before, after: labels.after };
+  }
   function reviewSpeechTexts(card, labels) {
+    const pair = cardLabels(card, labels);
     const clean = values => values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim());
     const body = [];
-    if (clean([card.before]).length) body.push(...clean([labels.before, card.before]));
-    if (clean([card.after]).length) body.push(...clean([labels.after, card.after]));
+    if (clean([card.before]).length) body.push(...clean([pair.before, card.before]));
+    if (clean([card.after]).length) body.push(...clean([pair.after, card.after]));
     const grammar = clean([card.grammarIssue, card.grammarExplanation, card.grammarRule, card.grammarExample]);
     if (grammar.length) body.push(...clean([labels.grammar]), ...grammar);
     return body;
   }
 
-  return { reviewSpeechTexts, languageLabel, languageOptions, translationMetaHtml, translationNoteHtml, translationSourceLabel };
+  return { cardLabels, reviewSpeechTexts, languageLabel, languageOptions, translationMetaHtml, translationNoteHtml, translationSourceLabel };
 });

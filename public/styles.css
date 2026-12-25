@@ -128,3 +128,12 @@
 @media(max-width:600px){.advice-actions{width:100%;flex-wrap:wrap}.advice-actions button{flex:1}}
 
 .review-playback-actions{margin-top:14px}
+
+/* Preserve pasted note layout without interpreting markup. */
+.review-prompt, .review-answer > p, .library-sentence-pair p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-entry { margin-top: 20px; }
+#addNoteButton { margin-bottom: 14px; }
+#noteError { color: var(--danger, #a32626); }

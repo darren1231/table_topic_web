@@ -49,7 +49,7 @@
   }
   function createPracticeController({ document, coach, recorder, repository, renderReportHtml,
     renderHistoryHtml, renderLegacyFeedbackHtml, renderRawResponse, bindSpeech, buildAdviceTexts,
-    normalizeResult, createReviewCardDraft, confirm,
+    normalizeResult, createReviewCardDraft, confirm, openNoteCard,
     stats, refreshHistory, review, practiceScriptActions, getLanguage, activeTranscriptionMode,
     updateCharCount, applyUiLanguage, makeId, localDateKey, speechMetrics, now = () => new Date(),
     requestAnimationFrame = callback => callback(), dailyGoal = 3, t, ui, toast }) {
@@ -59,6 +59,7 @@
     }, topic: '', questions: [], index: 0 };
     let initialized = false;
     const bindings = [];
+    const reportBindings = new Map();
     const $ = selector => document.querySelector(selector);
     function bind(element, property, handler) {
       if (!element) return;
@@ -272,11 +273,22 @@
       review.refreshBadge();
     }
     function presentReport(result, container = $('#coachReport'), speechInfo = null) {
+      reportBindings.get(container)?.();
+      reportBindings.delete(container);
       const normalized = normalizeResult(result);
       const saved = repository.getSnapshot();
       const addedIds = saved.reviewCards.filter(card => card.status !== 'trashed')
         .map(card => card.id);
       container.innerHTML = renderReportHtml(normalized, addedIds, speechInfo);
+      const entry = saved.history.find(item => item.id === (normalized._historyId || practice.currentHistoryId));
+      if (entry && openNoteCard) {
+        container.insertAdjacentHTML('beforeend', '<div class="note-entry"><button type="button" class="secondary" data-note-card></button></div>');
+        const button = container.querySelector('[data-note-card]');
+        button.textContent = t('notes.fromAnalysis');
+        const open = () => openNoteCard({ topic: entry.topic || '', question: entry.question || '', language: entry.language });
+        button.addEventListener('click', open);
+        reportBindings.set(container, () => button.removeEventListener('click', open));
+      }
       container.querySelectorAll('[data-review-index]').forEach(input => {
         input.onchange = () => toggleReviewCard(normalized, input.dataset.reviewIndex, input);
       });
@@ -378,6 +390,7 @@
       bind($('#manuscriptTitleInput'), 'oninput', event => updateManuscriptTitle(event.target.value));
     }
     function dispose() {
+      reportBindings.forEach(cleanup => cleanup()); reportBindings.clear();
       if (!initialized) return;
       for (const binding of bindings.splice(0)) {
         if (binding.element[binding.property] === binding.handler) {

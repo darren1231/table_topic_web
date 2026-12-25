@@ -41,6 +41,7 @@ require('./recording-controller.test.cjs');
 require('./practice-flow.test.cjs');
 require('./practice-stats.test.cjs');
 require('./practice-data.test.cjs');
+require('./note-cards.test.cjs');
 require('./practice-repository.test.cjs');
 require('./practice-script-actions.test.cjs');
 require('./backup-import.test.cjs');

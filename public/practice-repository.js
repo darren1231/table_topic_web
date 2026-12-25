@@ -199,6 +199,17 @@
           return { status: 'rated', card, event };
         });
       },
+      addNoteCard(fields, { now = Date.now, makeId = () => `note_${Date.now()}_${Math.random().toString(36).slice(2, 10)}` } = {}) {
+        const issue = data.noteCardIssue(fields || {});
+        if (issue) throw Object.assign(new TypeError('Invalid note'), { messageKey: issue });
+        const stamp = new Date(now()).toISOString();
+        const value = { id: makeId(), sourceType: 'note', before: fields.before, after: fields.after,
+          language: fields.language, topic: fields.topic ?? '', question: fields.question ?? '',
+          tags: clone(fields.tags ?? []), createdAt: stamp, updatedAt: stamp,
+          introducedAt: null, dueAt: null, intervalDays: 0, easeFactor: 2.3,
+          repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null, status: 'active' };
+        return this.addReviewCard(value);
+      },
       addReviewCard(entry) {
         const value = clone(entry); checkEntry('reviewCards', value);
         const text = value => typeof value === 'string' ? value.trim().normalize('NFC') : '';
