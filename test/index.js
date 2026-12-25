@@ -49,6 +49,8 @@ require('./storage-recovery.test.cjs');
 require('./coach-parsing.test.cjs');
 require('./builtin-coach.test.cjs');
 require('./review-cards.test.cjs');
+require('./review-card-presentation.test.cjs');
+require('./review-playback.test.cjs');
 require('./review-queue.test.cjs');
 require('./review-queue-reference.test.cjs');
 require('./html-utils.test.cjs');

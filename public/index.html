@@ -265,6 +265,13 @@
         <button data-language="ja-JP">日本語</button>
         <button data-language="ar">العربية</button>
       </div>
+      <div class="advice-actions review-playback-actions">
+        <button type="button" id="reviewPlayAllButton" aria-describedby="reviewPlaybackHelp" disabled>
+          ▶ <span data-i18n="review.playToday">播放今天全部</span></button>
+        <button type="button" id="reviewStopPlaybackButton" disabled>
+          ■ <span data-i18n="review.stopPlayback">停止</span></button>
+      </div>
+      <p class="speech-note" id="reviewPlaybackHelp" data-i18n="review.playbackHelp">依目前語言與今日佇列播放；只聽不評分、不使用新卡名額。</p>
       <section class="review-session" id="reviewSession"></section>
       <section class="review-library"><div class="section-heading"><div><span class="step">⌁</span><h2>複習資料庫</h2></div><span id="libraryResultCount" class="library-result-count"></span></div>
         <div class="library-toolbar">

@@ -9,6 +9,7 @@
     let settings = readSettings(), utterance = null, controls = null, chunks = [];
     let holdsWakeLock = false, playingAdvice = false, playIsAdvice = false, listening = false;
     const bindings = new Map();
+    let textEnd = null;
     const onVisibility = () => { if (document.visibilityState === 'hidden') stopAll(); };
     function listenForExit() {
       if (listening) return;
@@ -37,6 +38,8 @@
       if (stopButton) stopButton.disabled = true;
       controls = null;
       utterance = null;
+      const onEnd = textEnd; textEnd = null;
+      try { onEnd?.(); } catch {}
     }
     function stopAll() {
       if (queue.timeoutId) clearTimeout(queue.timeoutId);
@@ -71,10 +74,10 @@
       if (queue.stopped || queue.paused) return;
       const chunk = chunks[queue.index];
       if (!chunk) {
-        resetControls();
         chunks = [];
         queue = SpeechUtils.resetQueueState(queue);
         releaseSpeechLock();
+        resetControls();
         return;
       }
       const next = new SpeechSynthesisUtterance(chunk.text);
@@ -109,6 +112,23 @@
       };
       try { speechSynthesis.speak(next); }
       catch (error) { if (playingAdvice) stopAll(); else throw error; }
+    }
+    function playTexts(texts, { language, onEnd } = {}) {
+      stopAll();
+      if (!speechSynthesis || !SpeechSynthesisUtterance) return false;
+      listenForExit();
+      try {
+        settings = readSettings();
+        chunks = SpeechUtils.buildAdviceChunks(texts, { language, rate: settings.rate });
+        if (!chunks.length) return false;
+        queue = SpeechUtils.createQueueState(queue.id + 1);
+        controls = {}; playingAdvice = true; playIsAdvice = false;
+        playButton = stopButton = voiceSelect = rateSelect = null;
+        textEnd = onEnd;
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        acquireSpeechLock(); playNextChunk();
+        return !queue.stopped;
+      } catch { stopAll(); return false; }
     }
     function persistSettings(next) {
       settings = next;
@@ -227,7 +247,7 @@
       listening = false;
       playButton = stopButton = voiceSelect = rateSelect = null;
     }
-    return { bind, stopAll, dispose };
+    return { bind, playTexts, stopAll, dispose };
   }
   return { createSpeechController };
 });

@@ -126,3 +126,5 @@
 .advice-actions button:hover:not(:disabled){background:#e9f0eb}
 .advice-actions button:disabled{cursor:not-allowed;opacity:.45}
 @media(max-width:600px){.advice-actions{width:100%;flex-wrap:wrap}.advice-actions button{flex:1}}
+
+.review-playback-actions{margin-top:14px}

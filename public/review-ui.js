@@ -5,14 +5,14 @@
   } else root.ReviewUI = factory(root.ReviewCards, root.ReviewCardPresentation);
 })(globalThis, function (ReviewCards, Presentation) {
   function createReviewController({ document, repository, t, ui, toast, confirm, now,
-    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId }) {
+    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId, playTexts, stopPlayback }) {
     const state = { language: 'all', revealed: false, page: 1, pageSize: 20,
       search: '', status: 'active', dateType: 'createdAt', dateFrom: '', dateTo: '',
       sort: 'dueAsc', selected: new Set() };
     const cleanups = [];
     const reviewCleanups = [];
     const libraryCleanups = [];
-    let initialized = false;
+    let initialized = false, playing = false, playbackRevision = 0;
     const $ = selector => document.querySelector(selector);
     const bind = (element, event, listener, target = cleanups) => {
       if (!element) return;
@@ -39,6 +39,34 @@
       newCardsPerDay: saved.reviewSettings?.newCardsPerDay, reviewEvents: saved.reviewEvents });
     const dueCards = () => { const saved = snapshot();
       return ReviewCards.buildReviewQueue(saved.reviewCards, options(saved)); };
+    function updatePlaybackControls() {
+      const play = $('#reviewPlayAllButton'), stop = $('#reviewStopPlaybackButton');
+      if (play) play.disabled = playing || !dueCards().length;
+      if (stop) stop.disabled = !playing;
+    }
+    function stopReviewPlayback() {
+      const active = playing;
+      playbackRevision++; playing = false;
+      if (active) stopPlayback();
+      updatePlaybackControls();
+    }
+    function playToday() {
+      if (playing) return;
+      const queue = dueCards();
+      const texts = Presentation.reviewSpeechTexts(queue, { card: t('review.cardNumber'),
+        before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes') });
+      if (!texts.length) { updatePlaybackControls(); return; }
+      const revision = ++playbackRevision;
+      playing = true; updatePlaybackControls();
+      const onEnd = () => {
+        if (revision !== playbackRevision) return;
+        playing = false; updatePlaybackControls();
+      };
+      try {
+        if (playTexts(texts, { language: state.language === 'all' ? getLocale() : state.language, onEnd }) !== false) return;
+      } catch { stopReviewPlayback(); }
+      onEnd(); toast(ui('無法播放朗讀', 'Playback unavailable'));
+    }
     const statusLabel = status => ReviewCards.reviewStatusLabel(status, ui);
     const dateText = (value, includeTime = false) =>
       formatDate(value, getLocale(), ui, includeTime);
@@ -66,6 +94,7 @@
       if (mobile) mobile.style.display = count ? 'grid' : 'none';
     }
     function renderReview() {
+      stopReviewPlayback();
       updateBadge();
       clearBindings(reviewCleanups);
       const saved = snapshot();
@@ -343,6 +372,8 @@
       if (initialized) return;
       initialized = true;
       const controls = [
+        ['#reviewPlayAllButton', 'click', playToday],
+        ['#reviewStopPlaybackButton', 'click', stopReviewPlayback],
         ['#newCardsPerDay', 'change', event => {
           const value = Number(event.target.value);
           if (!event.target.value.trim() || !Number.isInteger(value) || value < 0 || value > 200) {
@@ -394,9 +425,10 @@
           renderReview();
         });
       });
-      updateBadge();
+      updateBadge(); updatePlaybackControls();
     }
     function dispose() {
+      stopReviewPlayback();
       cleanups.splice(0).forEach(cleanup => cleanup());
       clearBindings(reviewCleanups);
       clearBindings(libraryCleanups);

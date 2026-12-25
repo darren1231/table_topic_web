@@ -286,3 +286,36 @@ test('Arabic advice uses an Arabic voice before returning to the selected Englis
   assert.equal(f.synthesis.spoken[1].voice.voiceURI, 'en');
   f.controller.dispose();
 });
+test('public text playback shares advice playback, preserves settings and reports completion after releasing the lease', () => {
+  const f = setup(), ended = [];
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.advicePlay.onclick(); const stale = f.synthesis.spoken[0];
+  assert.equal(f.controller.playTexts(['Card 1', 'Original', 'Old.'], { language: 'en-US',
+    onEnd: () => ended.push(f.wakeLock.calls.at(-1)[0]) }), true);
+  assert.equal(f.adviceStop.disabled, true);
+  stale.onend();
+  for (let index = 1; index <= 3; index++) { f.synthesis.spoken[index].onend(); flushOne(f); }
+  assert.deepEqual(ended, ['release']);
+  assert.equal(f.writes.length, 0);
+});
+test('public text playback is stopped by advice, and its end callback cannot change the next session', () => {
+  const f = setup(), ended = [];
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.controller.playTexts(['Review.'], { language: 'en-US', onEnd: () => ended.push('done') });
+  const review = f.synthesis.spoken[0];
+  f.advicePlay.onclick(); review.onend(); review.onerror({ error: 'network' });
+  assert.deepEqual(ended, ['done']);
+  assert.equal(f.synthesis.spoken.at(-1).text, 'Advice.');
+  assert.equal(f.adviceStop.disabled, false);
+  assert.equal(f.timers.size, 0);
+  f.controller.dispose(); assert.deepEqual(ended, ['done']);
+});
+test('public text playback resumes an engine left paused by a prior manuscript session', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US' });
+  f.play.onclick(); f.play.onclick(); f.synthesis.paused = true;
+  f.controller.playTexts(['Review.'], { language: 'en-US' });
+  assert.equal(f.synthesis.resumes, 1);
+  assert.equal(f.synthesis.spoken.at(-1).text, 'Review.');
+  f.controller.dispose();
+});
