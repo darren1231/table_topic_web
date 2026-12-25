@@ -5,14 +5,14 @@
   } else root.ReviewUI = factory(root.ReviewCards, root.ReviewCardPresentation);
 })(globalThis, function (ReviewCards, Presentation) {
   function createReviewController({ document, repository, t, ui, toast, confirm, now,
-    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId }) {
+    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId, playTexts, stopPlayback }) {
     const state = { language: 'all', revealed: false, page: 1, pageSize: 20,
       search: '', status: 'active', dateType: 'createdAt', dateFrom: '', dateTo: '',
       sort: 'dueAsc', selected: new Set() };
     const cleanups = [];
     const reviewCleanups = [];
     const libraryCleanups = [];
-    let initialized = false;
+    let initialized = false, playing = false, playbackRevision = 0;
     const $ = selector => document.querySelector(selector);
     const bind = (element, event, listener, target = cleanups) => {
       if (!element) return;
@@ -39,6 +39,33 @@
       newCardsPerDay: saved.reviewSettings?.newCardsPerDay, reviewEvents: saved.reviewEvents });
     const dueCards = () => { const saved = snapshot();
       return ReviewCards.buildReviewQueue(saved.reviewCards, options(saved)); };
+    function updatePlaybackControls() {
+      const play = $('#reviewPlayCardButton'), stop = $('#reviewStopPlaybackButton');
+      if (play) play.disabled = playing || !dueCards().length;
+      if (stop) stop.disabled = !playing;
+    }
+    function stopReviewPlayback() {
+      const active = playing;
+      playbackRevision++; playing = false;
+      if (active) stopPlayback();
+      updatePlaybackControls();
+    }
+    function playCard(card) {
+      if (playing) return;
+      const texts = Presentation.reviewSpeechTexts(card, {
+        before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes') });
+      if (!texts.length) { updatePlaybackControls(); return; }
+      const revision = ++playbackRevision;
+      playing = true; updatePlaybackControls();
+      const onEnd = () => {
+        if (revision !== playbackRevision) return;
+        playing = false; updatePlaybackControls();
+      };
+      try {
+        if (playTexts(texts, { language: state.language === 'all' ? getLocale() : state.language, onEnd }) !== false) return;
+      } catch { stopReviewPlayback(); }
+      onEnd(); toast(ui('無法播放朗讀', 'Playback unavailable'));
+    }
     const statusLabel = status => ReviewCards.reviewStatusLabel(status, ui);
     const dateText = (value, includeTime = false) =>
       formatDate(value, getLocale(), ui, includeTime);
@@ -66,6 +93,7 @@
       if (mobile) mobile.style.display = count ? 'grid' : 'none';
     }
     function renderReview() {
+      stopReviewPlayback();
       updateBadge();
       clearBindings(reviewCleanups);
       const saved = snapshot();
@@ -110,7 +138,15 @@
           + `<span>${due.length} ${t('review.dueUnit')}</span></div>`
           + `<p>${escapeHtml(card.question || '')}</p>`
           + `<div class="review-prompt">${escapeHtml(card.before || '')}</div>`
-          + Presentation.translationMetaHtml(card, labels) + answer;
+          + Presentation.translationMetaHtml(card, labels)
+          + `<div class="advice-actions review-playback-actions">`
+          + `<button type="button" id="reviewPlayCardButton" aria-describedby="reviewPlaybackHelp">`
+          + `▶ ${escapeHtml(t('review.playCard'))}</button>`
+          + `<button type="button" id="reviewStopPlaybackButton" disabled>■ ${escapeHtml(t('review.stopPlayback'))}</button></div>`
+          + `<p class="speech-note" id="reviewPlaybackHelp">${escapeHtml(t('review.playbackHelp'))}</p>` + answer;
+        updatePlaybackControls();
+        bind($('#reviewPlayCardButton'), 'click', () => playCard(card), reviewCleanups);
+        bind($('#reviewStopPlaybackButton'), 'click', stopReviewPlayback, reviewCleanups);
         const reveal = $('#reviewSession').querySelector('#revealAnswerButton');
         bind(reveal, 'click', () => { state.revealed = true; renderReview(); }, reviewCleanups);
         $('#reviewSession').querySelectorAll('[data-rating]').forEach(button => bind(button,
@@ -394,9 +430,10 @@
           renderReview();
         });
       });
-      updateBadge();
+      updateBadge(); updatePlaybackControls();
     }
     function dispose() {
+      stopReviewPlayback();
       cleanups.splice(0).forEach(cleanup => cleanup());
       clearBindings(reviewCleanups);
       clearBindings(libraryCleanups);

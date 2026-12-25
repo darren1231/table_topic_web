@@ -36,5 +36,15 @@
       ? `<span class="translation-source-badge">${escapeHtml(label)}</span>` : '';
   }
 
-  return { languageLabel, languageOptions, translationMetaHtml, translationNoteHtml, translationSourceLabel };
+  function reviewSpeechTexts(card, labels) {
+    const clean = values => values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim());
+    const body = [];
+    if (clean([card.before]).length) body.push(...clean([labels.before, card.before]));
+    if (clean([card.after]).length) body.push(...clean([labels.after, card.after]));
+    const grammar = clean([card.grammarIssue, card.grammarExplanation, card.grammarRule, card.grammarExample]);
+    if (grammar.length) body.push(...clean([labels.grammar]), ...grammar);
+    return body;
+  }
+
+  return { reviewSpeechTexts, languageLabel, languageOptions, translationMetaHtml, translationNoteHtml, translationSourceLabel };
 });

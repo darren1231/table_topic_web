@@ -120,6 +120,7 @@ const reviewRepository = {
 };
 const reviewController = ReviewUI.createReviewController({ document,
   repository: reviewRepository, t, ui, toast,
+  playTexts: speechController.playTexts, stopPlayback: speechController.stopAll,
   confirm: message => window.confirm?.(message) ?? false, now: () => Date.now(),
   getLocale: () => state.language, localDateKey,
   formatDate: PracticeDisplay.formatDate, escapeHtml, finiteNumber,

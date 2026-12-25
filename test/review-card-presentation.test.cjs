@@ -32,3 +32,24 @@ test('translation presentation escapes source notes and marks the target and sty
   assert.match(note, /&lt;img/);
   assert.equal(note.includes('<img'), false);
 });
+test('review speech reads one selected card without numbering, skips empty fields and never changes cards', () => {
+  const { buildReviewQueue } = require('../public/review-cards.js');
+  const now = Date.parse('2026-12-25T04:00:00Z');
+  const card = (id, extra) => ({ id, status: 'active', language: 'en-US', before: `${id} old`, after: `${id} new`,
+    introducedAt: '2026-12-01T00:00:00Z', dueAt: '2026-12-24T00:00:00Z', ...extra });
+  const cards = [card('new', { introducedAt: null, dueAt: null, createdAt: '2026-12-20T00:00:00Z' }),
+    card('due', {}), card('again', { lastRating: 'again', grammarExplanation: 'Rule.' }),
+    card('ja', { language: 'ja-JP' }), card('future', { dueAt: '2026-12-26T00:00:00Z' })];
+  const before = structuredClone(cards);
+  const queue = buildReviewQueue(cards, { now, newCardsPerDay: 1, language: 'en-US' });
+  const queueBefore = structuredClone(queue);
+  const spokenLabels = { before: 'Original', after: 'Improved', grammar: 'Grammar' };
+  assert.deepEqual(presentation.reviewSpeechTexts(queue[0], spokenLabels), [
+    'Original', 'again old', 'Improved', 'again new', 'Grammar', 'Rule.',
+  ]);
+  assert.deepEqual(presentation.reviewSpeechTexts({ before: ' ', after: 'Only answer', grammarRule: '' }, spokenLabels),
+    ['Improved', 'Only answer']);
+  assert.deepEqual(presentation.reviewSpeechTexts({}, spokenLabels), []);
+  assert.deepEqual(cards, before);
+  assert.deepEqual(queue, queueBefore);
+});
