@@ -91,7 +91,7 @@
 | `public/ai-settings.js` | 唯一持有 AI 專案設定；提供隔離快照與明確的專案提交動作。 |
 | `public/system-ai-gateway.js` | 依專案路由系統 AI 與 BYOK，使用 owner-scoped client，統一記錄用量且不操作 DOM。 |
 | `public/coach-system.js` | 組裝教練提示詞並協調內建教練、系統 AI 與 BYOK，含逐字稿語言漂移保護。 |
-| `public/speech-controller.js` | 封裝複習／建議／完整稿共用朗讀佇列、互斥控制、生命週期、螢幕保持租約及既有 speech 設定。 |
+| `public/speech-controller.js` | 封裝複習／建議／完整稿共用朗讀佇列、互斥控制、生命週期、螢幕保持租約及設定；建議與 playTexts 共用內部文字清單啟動流程。 |
 | `public/practice-stats-ui.js` | 管理日曆、趨勢圖、語言篩選與月份導覽的畫面狀態。 |
 | `public/practice-report.js` | 提供建議朗讀文字清單純函式，將教練報告、複習對照句與歷史詳情轉成安全的 HTML 字串。 |
 | `public/practice-controller.js` | 管理問題練習與自由講稿草稿、出題、分析、歷史提交、手動勾選建卡及結果過期保護。 |

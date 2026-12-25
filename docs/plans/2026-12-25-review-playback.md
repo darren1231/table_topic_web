@@ -51,14 +51,18 @@ onEnd 是一次性播放結束通知，沒有新增 subscribe 或事件匯流排
 
 ## 行長例外與架構檢查
 
+B 的程式整理：分析建議按鍵與 playTexts 共用內部 startTextList，統一 stopAll → buildAdviceChunks → createQueueState → 旗標／控制項 → acquireSpeechLock → playNextChunk。playingAdvice 改名為 playingTextList。
+分析建議仍使用當下聲音／速度選單；playTexts 仍重新讀取儲存設定，並恢復 paused 引擎。只有分析建議入口綁定分析按鍵，複習入口不操作這些控制項。
+此項為行為不變的重構，先以公開入口回歸測試建立綠燈基線，再抽函式；保留既有完整稿與分析建議測試，另測設定來源、控制項隔離、錯誤釋放及一次性結束通知。
+
 四語系 JSON 沿用每個訊息一行的格式，不拆開完整譯文。此次超過 200 字元的必要字串為：
 
 - public/locales/en-US.json:358（review.playbackHelp）、:521（guide.section7.item3）。
 - public/locales/ja-JP.json:527（guide.section7.item3）。
 - public/locales/ar.json:521（guide.section7.item3）。
 
-M1：app.js 無新增流程；M2–M4：沿用 closure 狀態與明確依賴，文字轉換仍為純函式。
-M5–M6、M9：未新增持久資料寫入或匯入路徑，播放零寫入由測試驗證。
+M1：N/A，app.js 無新增流程；M2–M4：沿用 closure 狀態與明確依賴，文字轉換仍為純函式。
+M5–M6、M9：N/A，未新增持久資料寫入或匯入路徑；播放零寫入另由測試驗證。
 M7–M8：沿用 dispose、重繪解除事件與 generation 防舊回呼，測試重複初始化、停止及評分換卡。
 M10：除上述必要 JSON 字串外，修改程式行皆不超過 200 字元；M11：保留 UMD／CommonJS，執行完整單元與瀏覽器測試。
 S1：沿用既有 controller 工廠；S2：不新增策略或訂閱；S3：純函式 node:test、控制器整合與 Playwright 驗證。

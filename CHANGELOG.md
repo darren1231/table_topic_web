@@ -61,6 +61,8 @@
 
 ### 技術變更
 
+- speech-controller 將分析建議按鍵與 playTexts 的文字清單啟動步驟抽為同一內部函式，播放旗標改為 playingTextList；完整稿與分析建議的既有行為保留。
+
 - 新增 `speech-metrics.js` 純模組；history 選填保存 `speechMetrics`，並由備份、雲端同步保留。
 
 | PR | 內容 |

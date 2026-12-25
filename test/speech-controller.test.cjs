@@ -319,3 +319,26 @@ test('public text playback resumes an engine left paused by a prior manuscript s
   assert.equal(f.synthesis.spoken.at(-1).text, 'Review.');
   f.controller.dispose();
 });
+
+test('advice uses current selectors while public text playback reads saved settings without changing advice controls', () => {
+  const f = setup();
+  f.controller.bind(f.container, { text: 'Manuscript.', language: 'en-US', adviceTexts: ['Advice.'] });
+  f.rate.value = '1.1'; f.voice.value = 'en';
+  f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken.at(-1).rate, 1.1 * .95);
+  assert.equal(f.advicePlay.disabled, true);
+  const ended = [];
+  f.controller.playTexts(['Review.'], { language: 'en-US', onEnd: () => ended.push('ended') });
+  assert.equal(f.synthesis.spoken.at(-1).rate, .9 * .95);
+  assert.equal(f.advicePlay.disabled, false);
+  assert.equal(f.adviceStop.disabled, true);
+  f.synthesis.spoken.at(-1).onerror({ error: 'network' });
+  f.controller.stopAll();
+  assert.deepEqual(ended, ['ended']);
+  assert.equal(f.wakeLock.calls.at(-1)[0], 'release');
+  assert.equal(f.writes.length, 0);
+  f.advicePlay.onclick();
+  assert.equal(f.synthesis.spoken.at(-1).rate, 1.1 * .95);
+  assert.equal(f.advicePlay.disabled, true);
+  f.controller.dispose();
+});

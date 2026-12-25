@@ -7,7 +7,7 @@
     t, ui, toast, setTimeout = globalThis.setTimeout,
     clearTimeout = globalThis.clearTimeout }) {
     let settings = readSettings(), utterance = null, controls = null, chunks = [];
-    let holdsWakeLock = false, playingAdvice = false, playIsAdvice = false, listening = false;
+    let holdsWakeLock = false, playingTextList = false, playIsAdvice = false, listening = false;
     const bindings = new Map();
     let textEnd = null;
     const onVisibility = () => { if (document.visibilityState === 'hidden') stopAll(); };
@@ -34,7 +34,7 @@
         playButton.textContent = playIsAdvice ? `▶ ${t('speech.advicePlay')}` : `▶ ${ui('朗讀', 'Listen')}`;
         if (playIsAdvice) playButton.disabled = false;
       }
-      playingAdvice = false;
+      playingTextList = false;
       if (stopButton) stopButton.disabled = true;
       controls = null;
       utterance = null;
@@ -82,7 +82,7 @@
       }
       const next = new SpeechSynthesisUtterance(chunk.text);
       const available = speechSynthesis.getVoices();
-      const voice = playingAdvice && chunk.language === 'ar'
+      const voice = playingTextList && chunk.language === 'ar'
         ? available.find(voice => voice.lang.split('-')[0] === 'ar' && voice.voiceURI === settings.voiceURI)
           || available.find(voice => voice.lang.split('-')[0] === 'ar')
         : SpeechUtils.selectVoice(available, chunk.language, settings.voiceURI);
@@ -107,28 +107,32 @@
       next.onend = advance;
       next.onerror = event => {
         if (finished || queue.id !== queueId || queue.stopped) return;
-        if (playingAdvice) { if (queue.id === queueId) stopAll(); return; }
+        if (playingTextList) { if (queue.id === queueId) stopAll(); return; }
         if (event.error !== 'canceled' && event.error !== 'interrupted') advance();
       };
       try { speechSynthesis.speak(next); }
-      catch (error) { if (playingAdvice) stopAll(); else throw error; }
+      catch (error) { if (playingTextList) stopAll(); else throw error; }
     }
-    function playTexts(texts, { language, onEnd } = {}) {
+    function startTextList(texts, { language, onEnd, selection, buttons, resume = false }) {
       stopAll();
       if (!speechSynthesis || !SpeechSynthesisUtterance) return false;
       listenForExit();
-      try {
-        settings = readSettings();
-        chunks = SpeechUtils.buildAdviceChunks(texts, { language, rate: settings.rate });
-        if (!chunks.length) return false;
-        queue = SpeechUtils.createQueueState(queue.id + 1);
-        controls = {}; playingAdvice = true; playIsAdvice = false;
-        playButton = stopButton = voiceSelect = rateSelect = null;
-        textEnd = onEnd;
-        if (speechSynthesis.paused) speechSynthesis.resume();
-        acquireSpeechLock(); playNextChunk();
-        return !queue.stopped;
-      } catch { stopAll(); return false; }
+      settings = selection ? { ...settings, voiceURI: selection.voiceURI } : readSettings();
+      chunks = SpeechUtils.buildAdviceChunks(texts, { language, rate: selection?.rate ?? settings.rate });
+      if (!chunks.length) return false;
+      queue = SpeechUtils.createQueueState(queue.id + 1);
+      controls = buttons?.play || {}; playingTextList = true; playIsAdvice = Boolean(buttons);
+      playButton = buttons?.play || null; stopButton = buttons?.stop || null;
+      voiceSelect = rateSelect = null;
+      textEnd = onEnd;
+      if (buttons) { buttons.play.disabled = true; buttons.stop.disabled = false; }
+      if (resume && speechSynthesis.paused) speechSynthesis.resume();
+      acquireSpeechLock(); playNextChunk();
+      return !queue.stopped;
+    }
+    function playTexts(texts, { language, onEnd } = {}) {
+      try { return startTextList(texts, { language, onEnd, resume: true }); }
+      catch { stopAll(); return false; }
     }
     function persistSettings(next) {
       settings = next;
@@ -212,17 +216,9 @@
       stop.onclick = stopAll;
       if (advicePlay && adviceStop) {
         advicePlay.disabled = !adviceTexts.length;
-        advicePlay.onclick = () => {
-          stopAll();
-          settings = { ...settings, voiceURI: voice.value };
-          chunks = SpeechUtils.buildAdviceChunks(adviceTexts, { language, rate: Number(rate.value) || .9 });
-          if (!chunks.length) return;
-          queue = SpeechUtils.createQueueState(queue.id + 1);
-          controls = advicePlay; playingAdvice = true;
-          playButton = advicePlay; playIsAdvice = true; stopButton = adviceStop;
-          advicePlay.disabled = true; adviceStop.disabled = false;
-          acquireSpeechLock(); playNextChunk();
-        };
+        advicePlay.onclick = () => startTextList(adviceTexts, { language,
+          selection: { voiceURI: voice.value, rate: Number(rate.value) || .9 },
+          buttons: { play: advicePlay, stop: adviceStop } });
         adviceStop.onclick = stopAll;
       }
       const handlers = [[play, 'onclick'], [stop, 'onclick'], [voice, 'onchange'], [rate, 'onchange'],
