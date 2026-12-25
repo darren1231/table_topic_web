@@ -488,6 +488,7 @@ GitHub token 是選填。未設定時仍可送出回饋、查看進度及進行�
 | [GLOSSARY.md](GLOSSARY.md) | 名詞表：使用者、管理員、額度、使用紀錄等 |
 | [docs/adr/](docs/adr/) | 重要決策紀錄 |
 | [docs/plans/](docs/plans/) | 各階段的實作計畫 |
+| [社群分享筆記與收藏閃卡計畫](docs/plans/2026-12-23-community-sharing.md) | 分期規劃與待決定事項（尚未實作） |
 | [docs/versioning.md](docs/versioning.md) | 版本管理與發布流程 |
 | [e2e/KNOWN_ISSUES.md](e2e/KNOWN_ISSUES.md) | 瀏覽器測試發現、尚未修正的問題 |
 
