@@ -40,7 +40,7 @@
     const dueCards = () => { const saved = snapshot();
       return ReviewCards.buildReviewQueue(saved.reviewCards, options(saved)); };
     function updatePlaybackControls() {
-      const play = $('#reviewPlayAllButton'), stop = $('#reviewStopPlaybackButton');
+      const play = $('#reviewPlayCardButton'), stop = $('#reviewStopPlaybackButton');
       if (play) play.disabled = playing || !dueCards().length;
       if (stop) stop.disabled = !playing;
     }
@@ -50,10 +50,9 @@
       if (active) stopPlayback();
       updatePlaybackControls();
     }
-    function playToday() {
+    function playCard(card) {
       if (playing) return;
-      const queue = dueCards();
-      const texts = Presentation.reviewSpeechTexts(queue, { card: t('review.cardNumber'),
+      const texts = Presentation.reviewSpeechTexts(card, {
         before: t('speech.originalSentence'), after: t('speech.improvedSentence'), grammar: t('speech.grammarNotes') });
       if (!texts.length) { updatePlaybackControls(); return; }
       const revision = ++playbackRevision;
@@ -139,7 +138,15 @@
           + `<span>${due.length} ${t('review.dueUnit')}</span></div>`
           + `<p>${escapeHtml(card.question || '')}</p>`
           + `<div class="review-prompt">${escapeHtml(card.before || '')}</div>`
-          + Presentation.translationMetaHtml(card, labels) + answer;
+          + Presentation.translationMetaHtml(card, labels)
+          + `<div class="advice-actions review-playback-actions">`
+          + `<button type="button" id="reviewPlayCardButton" aria-describedby="reviewPlaybackHelp">`
+          + `▶ ${escapeHtml(t('review.playCard'))}</button>`
+          + `<button type="button" id="reviewStopPlaybackButton" disabled>■ ${escapeHtml(t('review.stopPlayback'))}</button></div>`
+          + `<p class="speech-note" id="reviewPlaybackHelp">${escapeHtml(t('review.playbackHelp'))}</p>` + answer;
+        updatePlaybackControls();
+        bind($('#reviewPlayCardButton'), 'click', () => playCard(card), reviewCleanups);
+        bind($('#reviewStopPlaybackButton'), 'click', stopReviewPlayback, reviewCleanups);
         const reveal = $('#reviewSession').querySelector('#revealAnswerButton');
         bind(reveal, 'click', () => { state.revealed = true; renderReview(); }, reviewCleanups);
         $('#reviewSession').querySelectorAll('[data-rating]').forEach(button => bind(button,
@@ -372,8 +379,6 @@
       if (initialized) return;
       initialized = true;
       const controls = [
-        ['#reviewPlayAllButton', 'click', playToday],
-        ['#reviewStopPlaybackButton', 'click', stopReviewPlayback],
         ['#newCardsPerDay', 'change', event => {
           const value = Number(event.target.value);
           if (!event.target.value.trim() || !Number.isInteger(value) || value < 0 || value > 200) {

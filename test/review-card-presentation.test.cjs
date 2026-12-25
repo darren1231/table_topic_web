@@ -32,7 +32,7 @@ test('translation presentation escapes source notes and marks the target and sty
   assert.match(note, /&lt;img/);
   assert.equal(note.includes('<img'), false);
 });
-test('review speech preserves the filtered daily queue order, skips empty fields and never changes cards', () => {
+test('review speech reads one selected card without numbering, skips empty fields and never changes cards', () => {
   const { buildReviewQueue } = require('../public/review-cards.js');
   const now = Date.parse('2026-12-25T04:00:00Z');
   const card = (id, extra) => ({ id, status: 'active', language: 'en-US', before: `${id} old`, after: `${id} new`,
@@ -43,15 +43,13 @@ test('review speech preserves the filtered daily queue order, skips empty fields
   const before = structuredClone(cards);
   const queue = buildReviewQueue(cards, { now, newCardsPerDay: 1, language: 'en-US' });
   const queueBefore = structuredClone(queue);
-  const spokenLabels = { card: 'Card {number}', before: 'Original', after: 'Improved', grammar: 'Grammar' };
-  assert.deepEqual(presentation.reviewSpeechTexts(queue, spokenLabels), [
-    'Card 1', 'Original', 'again old', 'Improved', 'again new', 'Grammar', 'Rule.',
-    'Card 2', 'Original', 'due old', 'Improved', 'due new',
-    'Card 3', 'Original', 'new old', 'Improved', 'new new',
+  const spokenLabels = { before: 'Original', after: 'Improved', grammar: 'Grammar' };
+  assert.deepEqual(presentation.reviewSpeechTexts(queue[0], spokenLabels), [
+    'Original', 'again old', 'Improved', 'again new', 'Grammar', 'Rule.',
   ]);
-  assert.deepEqual(presentation.reviewSpeechTexts([{ before: ' ', after: 'Only answer', grammarRule: '' }], spokenLabels),
-    ['Card 1', 'Improved', 'Only answer']);
-  assert.deepEqual(presentation.reviewSpeechTexts([], spokenLabels), []);
+  assert.deepEqual(presentation.reviewSpeechTexts({ before: ' ', after: 'Only answer', grammarRule: '' }, spokenLabels),
+    ['Improved', 'Only answer']);
+  assert.deepEqual(presentation.reviewSpeechTexts({}, spokenLabels), []);
   assert.deepEqual(cards, before);
   assert.deepEqual(queue, queueBefore);
 });
