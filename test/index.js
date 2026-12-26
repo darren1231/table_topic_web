@@ -43,6 +43,8 @@ require('./practice-stats.test.cjs');
 require('./practice-data.test.cjs');
 require('./community-domain.test.cjs');
 require('./community-adapter.test.cjs');
+require('./community-ui.test.cjs');
+require('./community-admin.test.cjs');
 require('./community-sql.test.cjs');
 require('./practice-repository.test.cjs');
 require('./practice-script-actions.test.cjs');

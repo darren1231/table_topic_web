@@ -42,7 +42,49 @@ app.js：只建立依賴及串接公開介面。既有 UMD／CommonJS、無新�
 
 TDD 先測個資範圍、欄位轉換／驗證、repository 零寫入／失敗／防重，再擴充 SQL、adapter、controller 與瀏覽器流程。
 SQL 沿用專案的 PGlite 真實 PostgreSQL 測試，涵蓋存取拒絕、公開摘要、獎勵規則、交易回滾與管理員操作。
+收藏來源的備份往返及無效來源匯入零寫入有獨立測試；既有匯入流程測試帶入 community 卡片，驗證本機各鍵失敗、雲端拒絕／逾時及重試保留來源。
 整體執行 npm test 與 npm run e2e；正式資料庫套用及真實多連線壓力驗證由使用者依完成報告執行。
+
+## 前端狀態與合法轉換
+
+| 範圍 | 事件 | 狀態／副作用 |
+| --- | --- | --- |
+| 帳號生命週期 | 初始化／Auth 回呼 | 以 owner ID 區分身分；換帳號遞增 revision，清除列表、全文、預覽及草稿，關閉對話框。 |
+| 論壇 | 進入／重整／分頁 | idle → loading → ready／error；每頁 20 筆摘要，忙碌時不重送，舊 listVersion 回應不覆蓋新頁。 |
+| 全文 | 開啟／關閉／離頁 | 新 detailVersion；只有相同 owner／detailVersion 的回應可顯示，關閉後舊回應不再更新 DOM。 |
+| 預覽 | 分享卡片 | 讀取本人設定，private card 僅在本機轉白名單；topic／question 預設空白，載入設定時不可發布。 |
+| 發布 | 確認 | idle → publishing → success／error；先保存本人暱稱與守則，確認代次仍有效才發布預覽內容。 |
+| 收藏 | 按收藏 | idle → saving → success／error；RPC 成功後再驗證、提交本機卡片，提交前確認 owner 與 repository generation。 |
+| 讚／檢舉 | 使用者操作 | 各自獨立 busy，回應只合併相關欄位；按讚與收藏並行不互相覆蓋狀態。 |
+| 下架 | 作者確認 | withdrawing → 關閉全文並刷新列表；伺服器檢查作者，不依賴前端按鈕可見性。 |
+| 管理 | 載入檢舉／隱藏 | 管理員驗證通過後才啟用，按需載入；owner 重設後拒收舊回應，dispose 解除事件。 |
+| 任一 | dispose | 遞增代次、退訂 Auth、清除 timer／listener 與畫面資料；舊 callback 不得發布成功。 |
+
+離頁、關閉或換帳號只能取消前端接收結果，不能撤銷已送達伺服器的交易。收藏重試採伺服器快照與永久防重紀錄，
+避免本機失敗或回應遺失重複發獎勵；取消後若發布已送出，可由原作者登入後在論壇下架。
+帳號相同時的 Token refresh 不清除草稿；資料匯入或遠端替換改變 repository generation 後，舊收藏結果不得寫入新資料。
+
+貼文及收藏副本以純文字呈現，translate="no" 防止 UI 語言切換改寫原句／改善句；HTML 以 textContent 或跳脫後文字顯示，不執行使用者標記。
+
+## M1–M11 與行長
+
+| 項目 | 自查 |
+| --- | --- |
+| M1 | app.js 新行只建立依賴、初始化、串接分享／收藏／導航／語言刷新公開介面。 |
+| M2 | owner、revision、表單、列表與忙碌狀態位於 controller closure；模組只輸出既有 UMD 靜態工廠。 |
+| M3 | community-domain 不讀 DOM、網路或儲存，不修改輸入；adapter 不操作 DOM 或 toast。 |
+| M4 | UI 只取得指定 adapter 與 repository 的具名動作、來源狀態／generation 查詢，不持有整份私人資料。 |
+| M5 | 個人卡片只經 saveCommunityPost／既有 repository 動作提交，沒有直接 localStorage 寫入或第二份可變真相。 |
+| M6 | 快照隔離、儲存失敗無成功與無同步、重複來源防重及安全重試均以公開動作測試。 |
+| M7 | initialize／dispose 可重複，動態列表重繪移除舊 listener，Auth 退訂與排程清理有測試。 |
+| M8 | 身分、預覽、列表及全文分開記錄代次；收藏／讚／檢舉分別追蹤 busy；換帳號、匯入、取消及 dispose 測舊回應。 |
+| M9 | RPC 結果先驗證才進 repository；來源 ID 隨備份保留並驗證。伺服器再次驗證內容、角色、所有權及獎勵資格。 |
+| M10 | 程式修改行不超過 200 字元；四語系完整教學訊息依既有單行 JSON 格式列為必要長字串例外。 |
+| M11 | UMD／CommonJS 與原有載入格式保留；實際頁面包含新增模組順序，Node 與兩種瀏覽器均驗證。 |
+
+必要長字串例外是 guide.section7.item4：public/locales/zh-TW.json:522、en-US.json:522、ja-JP.json:528、ar.json:522。
+理由為完整的四語系操作指南採既有每個 JSON 訊息一行，不把文字拆成無意義的片段。
+S1 沿用 controller 工廠，純函式直接匯出；S2 未新增策略或 subscribe 抽象（Auth 訂閱是既有 SDK 的具體能力）；S3 採公開介面與實際 SQL／瀏覽器驗證。
 
 Supabase 官方文件已核對：
 

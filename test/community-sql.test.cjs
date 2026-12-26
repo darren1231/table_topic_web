@@ -102,4 +102,17 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     await caller(); await assert.rejects(rpc('community_get', [post.id]), { code: '22023' });
     await caller(null, 'public_only'); await assert.rejects(rpc('community_list', [0]), { code: '42501' });
   });
+  test('list pages stay bounded and disjoint, and a new Taipei day resets the reward cap', async () => {
+    await caller();
+    for (let n = 0; n < 25; n++) await rpc('community_publish', [{ ...content, title: `Page ${n}` }]);
+    const first = await rpc('community_list', [0]), second = await rpc('community_list', [1]);
+    assert.equal(first.length, 20); assert.ok(second.length > 0 && second.length <= 20);
+    assert.ok(second.every(row => !first.some(other => other.id === row.id)));
+    await assert.rejects(rpc('community_list', [-1]), { code: '22023' });
+    const post = await rpc('community_publish', [content]);
+    await db.exec(`reset role; create or replace function private.token_today() returns date
+      language sql stable security definer set search_path = '' as $$ select '2099-01-02'::date $$;`);
+    await caller(users.other); assert.equal((await rpc('community_save', [post.id, true])).reward, 1);
+    await caller(); assert.equal(Number((await db.query('select * from public.get_my_ai_balance()')).rows[0].bonus_credit), 11);
+  });
 });

@@ -206,6 +206,7 @@
         if (match) return { status: match.status === 'trashed' ? 'trashed' : 'duplicate', card: clone(match) };
         return this.addReviewCard(value);
       },
+      getCommunityCardStatus: id => root.reviewCards.find(card => card.sourceCommunityPostId === id)?.status || null,
       addReviewCard(entry) {
         const value = clone(entry); checkEntry('reviewCards', value);
         const text = value => typeof value === 'string' ? value.trim().normalize('NFC') : '';

@@ -49,3 +49,16 @@ test('saved community copies validate remote data, enter the new queue, deduplic
   const invalid = repo.getSnapshot(); invalid.reviewCards[0].sourceCommunityPostId = 42;
   assert.equal(Data.validatePractice(invalid), false);
 });
+test('community sources survive backup round trips and invalid imported source IDs perform zero writes', () => {
+  const Data = require('../public/practice-data.js'), { create } = require('../public/practice-repository.js');
+  let writes = 0, otherWrites = 0;
+  const repo = create({ load: () => ({ history: [] }), write: () => { writes++; }, readRaw: () => '{}', restoreRaw() {} });
+  repo.saveCommunityPost(post);
+  const backup = Data.buildBackup(repo.getSnapshot(), { projects: [{ id: 'p' }], activeId: 'p' }, 'en-US');
+  const parsed = Data.parseBackup(JSON.stringify(backup));
+  assert.equal(parsed.payload.data.practice.reviewCards[0].sourceCommunityPostId, post.id);
+  const invalid = structuredClone(parsed.payload.data.practice); invalid.reviewCards[0].sourceCommunityPostId = 'not-an-id';
+  const before = repo.getSnapshot(), count = writes;
+  assert.throws(() => repo.replaceFromImport(invalid, () => { otherWrites++; }), /Invalid practice replacement/);
+  assert.equal(writes, count); assert.equal(otherWrites, 0); assert.deepEqual(repo.getSnapshot(), before);
+});

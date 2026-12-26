@@ -98,6 +98,13 @@ test('i18n apply currently translates user text matching an interface message', 
   assert.equal(userText.nodeValue, 'Start');
 });
 
+test('public community content marked as literal is never rewritten as interface text', async () => {
+  const content = text('開始'), label = text('開始');
+  const { i18n } = loadI18n({ catalogs: catalogs(), body: element('body', {}, element('article', { translate: 'no' }, content), label) });
+  await i18n.ready; i18n.setLocale('en-US'); i18n.apply();
+  assert.equal(content.nodeValue, '開始'); assert.equal(label.nodeValue, 'Start');
+});
+
 for (const failedLocale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
   test(`i18n ready rejects when ${failedLocale} fails to load`, async () => {
     const data = catalogs();

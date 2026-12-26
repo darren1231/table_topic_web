@@ -119,6 +119,8 @@ function app({ signedIn = true, fetch = async () => { throw new Error('Unexpecte
   b.context.BackupImport = require('../../public/backup-import.js');
   b.context.PracticeRepository = require('../../public/practice-repository.js');
   b.context.ReviewUI = require('../../public/review-ui.js');
+  b.context.CommunityUI = require('../../public/community-ui.js');
+  b.context.CommunityAdapter = require('../../public/community-adapter.js');
   b.context.RecordingController = require('../../public/recording-controller.js');
   b.context.PracticeScriptActions = require('../../public/practice-script-actions.js');
   b.context.StorageRecovery = require('../../public/storage-recovery.js');

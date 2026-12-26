@@ -97,6 +97,15 @@
           <p id="adminFeedbackIssueHint" class="field-help"></p>
         </section>
       </section>
+      <section aria-labelledby="communityAdminTitle">
+        <h2 id="communityAdminTitle"></h2>
+        <button type="button" class="secondary" id="communityAdminLoad"></button>
+        <p id="communityAdminMessage" role="status" aria-live="polite"></p>
+        <div id="communityAdminRows"></div>
+        <nav class="library-pagination">
+          <button type="button" id="communityAdminPrevious"></button><button type="button" id="communityAdminNext"></button>
+        </nav>
+      </section>
     </main>
   </div>
   <dialog class="app-dialog" id="feedbackIssueDialog" aria-labelledby="feedbackIssueTitle">
@@ -119,6 +128,9 @@
   <script src="usage-stats.js" defer></script>
   <script src="feedback-issue-draft.js" defer></script>
   <script src="admin-feedback.js" defer></script>
+  <script src="community-domain.js" defer></script>
+  <script src="community-adapter.js" defer></script>
+  <script src="community-admin.js" defer></script>
   <script src="admin.js" defer></script>
 </body>
 </html>

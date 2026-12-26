@@ -68,5 +68,10 @@
       async hide(value) { return call('admin_community_hide', { p_post_id: id(value) }, value => value === true); }
     };
   }
-  return { createCommunityAdapter };
+  function fromConfig({ config, createClient }) {
+    let client = null;
+    try { if (config?.url && config?.anonKey && createClient) client = createClient(config.url, config.anonKey); } catch {}
+    return createCommunityAdapter({ client });
+  }
+  return { createCommunityAdapter, fromConfig };
 });

@@ -5,7 +5,7 @@
   } else root.ReviewUI = factory(root.ReviewCards, root.ReviewCardPresentation);
 })(globalThis, function (ReviewCards, Presentation) {
   function createReviewController({ document, repository, t, ui, toast, confirm, now,
-    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId, playTexts, stopPlayback }) {
+    getLocale, localDateKey, formatDate, escapeHtml, finiteNumber, safeClass, safeDataId, playTexts, stopPlayback, shareCard = () => {} }) {
     const state = { language: 'all', revealed: false, page: 1, pageSize: 20,
       search: '', status: 'active', dateType: 'createdAt', dateFrom: '', dateTo: '',
       sort: 'dueAsc', selected: new Set() };
@@ -70,6 +70,7 @@
     const dateText = (value, includeTime = false) =>
       formatDate(value, getLocale(), ui, includeTime);
     function reviewGrammar(card) {
+      const literal = card.sourceType === 'community' ? ' translate="no"' : '';
       const fields = [card.grammarIssue, card.grammarExplanation, card.grammarRule,
         card.grammarExample];
       if (!fields.some(Boolean)) return '';
@@ -77,7 +78,7 @@
         ['What was wrong:', card.grammarIssue], ['Why:', card.grammarExplanation],
         ['Rule:', card.grammarRule], ['Example:', card.grammarExample],
       ].filter(([, value]) => value).map(([label, value]) =>
-        `<p><b>${label}</b> ${escapeHtml(value)}</p>`).join('');
+        `<p><b>${label}</b> <span${literal}>${escapeHtml(value)}</span></p>`).join('');
       return `<div class="review-grammar-note"><h4>${card.isGrammarCorrect
         ? '✓ Grammar correct' : '📘 Original grammar note'}</h4>${rows}</div>`;
     }
@@ -125,19 +126,21 @@
           + `<h2>${t('review.doneToday')}</h2><p>${t('review.newCards')}</p></div>`;
       } else {
         const labels = presentationLabels();
+        const literal = card.sourceType === 'community' ? ' translate="no"' : '';
         const answer = state.revealed
           ? `<div class="review-answer"><small>${t('review.suggested')}</small>`
-            + `<p>${escapeHtml(card.after)}</p></div>`
+            + `<p${literal}>${escapeHtml(card.after)}</p></div>`
             + Presentation.translationNoteHtml(card, labels) + reviewGrammar(card)
             + `<div class="rating-row">${['again', 'hard', 'good', 'easy'].map(rating =>
               `<button class="rating-button rating-${rating}" data-rating="${rating}">`
               + `${t(`review.${rating}`)}</button>`).join('')}</div>`
           : `<button class="primary reveal-button" id="revealAnswerButton">${t('review.reveal')}</button>`;
         $('#reviewSession').innerHTML = `<div class="review-card-header">`
-          + `<span>${escapeHtml(card.topic || t('review.speakingPractice'))}</span>`
+          + `<span${card.topic ? literal : ''}>${escapeHtml(card.topic || t('review.speakingPractice'))}</span>`
           + `<span>${due.length} ${t('review.dueUnit')}</span></div>`
-          + `<p>${escapeHtml(card.question || '')}</p>`
-          + `<div class="review-prompt">${escapeHtml(card.before || '')}</div>`
+          + `<p${literal}>${escapeHtml(card.question || '')}</p>`
+          + `<div class="review-prompt"${literal}>${escapeHtml(card.before || '')}</div>`
+          + `<button type="button" class="secondary" id="reviewShareButton">${escapeHtml(t('community.share'))}</button>`
           + Presentation.translationMetaHtml(card, labels)
           + `<div class="advice-actions review-playback-actions">`
           + `<button type="button" id="reviewPlayCardButton" aria-describedby="reviewPlaybackHelp">`
@@ -145,6 +148,7 @@
           + `<button type="button" id="reviewStopPlaybackButton" disabled>■ ${escapeHtml(t('review.stopPlayback'))}</button></div>`
           + `<p class="speech-note" id="reviewPlaybackHelp">${escapeHtml(t('review.playbackHelp'))}</p>` + answer;
         updatePlaybackControls();
+        bind($('#reviewShareButton'), 'click', () => shareCard(card), reviewCleanups);
         bind($('#reviewPlayCardButton'), 'click', () => playCard(card), reviewCleanups);
         bind($('#reviewStopPlaybackButton'), 'click', stopReviewPlayback, reviewCleanups);
         const reveal = $('#reviewSession').querySelector('#revealAnswerButton');
@@ -172,6 +176,7 @@
         + `${escapeHtml(dateText(event.nextDueAt))}</span></li>`).join('')}</ol>`;
     }
     function renderCard(card) {
+      const literal = card.sourceType === 'community' ? ' translate="no"' : '';
       const selected = state.selected.has(card.id);
       const language = Presentation.languageLabel(card.language, languageNames());
       const source = Presentation.translationSourceLabel(card, t('translation.source'));
@@ -192,17 +197,17 @@
           + `${card.status === 'archived' ? ui('重新啟用', 'Activate') : ui('封存', 'Archive')}</button>`
           + `<button class="danger-text" data-library-trash="`
           + `${escapeHtml(safeDataId(card.id))}">${ui('移至垃圾桶', 'Move to trash')}</button>`;
-      const tags = (card.tags || []).map(tag => `<span>${escapeHtml(tag)}</span>`).join('');
+      const tags = (card.tags || []).map(tag => `<span${literal}>${escapeHtml(tag)}</span>`).join('');
       return `<article class="library-card-rich ${selected ? 'selected' : ''}">`
         + `<div class="library-card-select"><input type="checkbox" data-library-select="`
         + `${escapeHtml(safeDataId(card.id))}" ${selected ? 'checked' : ''}></div>`
         + `<div class="library-card-main"><div class="library-card-head"><div>`
         + `<span class="library-status status-${safeClass(card.status, ['active', 'archived', 'trashed'], 'active')}">`
-        + `${statusLabel(card.status)}</span><strong>${escapeHtml(label)}</strong> ${source}`
+        + `${statusLabel(card.status)}</span><strong${literal}>${escapeHtml(label)}</strong> ${source}`
         + `</div><span class="language-count">${escapeHtml(language)}</span></div>`
         + `<div class="library-sentence-pair"><p><small>${ui('原句', 'Before')}</small>`
-        + `${escapeHtml(card.before || '')}</p><p><small>${ui('改善後', 'After')}</small>`
-        + `${escapeHtml(card.after || '')}</p></div>${tags ? `<div class="library-tags">${tags}</div>` : ''}`
+        + `<span${literal}>${escapeHtml(card.before || '')}</span></p><p><small>${ui('改善後', 'After')}</small>`
+        + `<span${literal}>${escapeHtml(card.after || '')}</span></p></div>${tags ? `<div class="library-tags">${tags}</div>` : ''}`
         + `<div class="library-card-meta"><span>${ui('加入', 'Added')} ${escapeHtml(dateText(card.createdAt))}</span>`
         + `<span>${ui('下次複習', 'Next review')} ${escapeHtml(dateText(card.dueAt))}</span>`
         + `<span>${ui('上次複習', 'Last reviewed')} ${escapeHtml(dateText(card.lastReviewedAt))}</span>`
@@ -212,13 +217,14 @@
         + `</div><details class="library-card-details"><summary>`
         + `${ui('檢視詳細資料與複習紀錄', 'View details and review history')}</summary>`
         + `<div class="library-detail-grid"><div><h4>${ui('來源問題', 'Source question')}</h4>`
-        + `<p>${escapeHtml(card.question || ui('沒有保存問題', 'No saved question'))}</p></div>${note}`
+        + `<p${card.question ? literal : ''}>${escapeHtml(card.question || ui('沒有保存問題', 'No saved question'))}</p></div>${note}`
         + `<div><h4>${ui('排程', 'Schedule')}</h4><p>${ui('間隔', 'Interval')}: `
         + `${finiteNumber(card.intervalDays || 0)} ${ui('天', 'days')} · `
         + `${ui('複習次數', 'Reviews')}: ${finiteNumber(card.repetitions || 0)}</p></div>`
         + `<div class="full-detail"><h4>${ui('複習時間軸', 'Review timeline')}</h4>`
         + `${timeline(card)}</div></div></details><div class="library-card-actions">`
-        + `${action}</div></div></article>`;
+        + `${action}<button type="button" data-library-share="${escapeHtml(safeDataId(card.id))}">`
+        + `${escapeHtml(t('community.share'))}</button></div></div></article>`;
     }
     function renderLibrary() {
       clearBindings(libraryCleanups);
@@ -349,6 +355,10 @@
     }
     function bindLibraryActions(pageCards) {
       const root = $('#reviewLibrary');
+      root.querySelectorAll('[data-library-share]').forEach(button => bind(button, 'click', () => {
+        const card = snapshot().reviewCards.find(item => item.id === button.dataset.libraryShare);
+        if (card) shareCard(card);
+      }, libraryCleanups));
       root.querySelectorAll('[data-library-select]').forEach(input => bind(input, 'change', () => {
         input.checked ? state.selected.add(input.dataset.librarySelect)
           : state.selected.delete(input.dataset.librarySelect);
