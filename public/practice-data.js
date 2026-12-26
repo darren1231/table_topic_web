@@ -138,7 +138,8 @@
   }
   function reviewCard(card) {
     if (!isRecord(card) || !strings(card, ['id', 'before', 'after', 'language', 'topic', 'question', 'label', 'sourceType',
-      'sourceHistoryId', 'sourceScriptId', 'sourceParagraphId', 'sourceAnalysisId', 'grammarIssue', 'grammarExplanation', 'grammarRule', 'grammarExample'])
+      'sourceHistoryId', 'sourceScriptId', 'sourceParagraphId', 'sourceAnalysisId', 'sourceCommunityPostId',
+      'grammarIssue', 'grammarExplanation', 'grammarRule', 'grammarExample'])
       || !['id', 'before', 'after', 'language'].every(key => typeof card[key] === 'string' && card[key].trim())
       || !(card.introducedAt === null && card.dueAt === null
         || card.introducedAt !== null && typeof card.dueAt === 'string' && dates(card, ['dueAt']))
@@ -149,6 +150,9 @@
       || !choice(card, 'previousStatus', ['active', 'archived']) || card.tags !== undefined && !textList(card.tags)) return false;
     if (card.lastReviewedAt !== undefined && card.lastReviewedAt !== null && !dates(card, ['lastReviewedAt'])) return false;
     if (!choice(card, 'lastRating', [null, 'again', 'hard', 'good', 'easy'])) return false;
+    if ((card.sourceType === 'community' || card.sourceCommunityPostId !== undefined)
+      && (typeof card.sourceCommunityPostId !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(card.sourceCommunityPostId))) return false;
     if (card.sourceType === 'translation' && (Array.from(card.before).length > 300 || Array.from(card.after).length > 1200)) return false;
     return choice(card, 'translationStyle', ['formal', 'conversational', 'concise'])
       && strings(card, ['translationNote', 'explanationLanguage'])
