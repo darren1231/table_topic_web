@@ -86,6 +86,16 @@ SQL 沿用專案的 PGlite 真實 PostgreSQL 測試，涵蓋存取拒絕、公�
 理由為完整的四語系操作指南採既有每個 JSON 訊息一行，不把文字拆成無意義的片段。
 S1 沿用 controller 工廠，純函式直接匯出；S2 未新增策略或 subscribe 抽象（Auth 訂閱是既有 SDK 的具體能力）；S3 採公開介面與實際 SQL／瀏覽器驗證。
 
+## 完成驗證與部署界線
+
+- 最終 npm test：650 passed，四語系 809 個 UI 訊息驗證通過。
+- 完整 npm run e2e：158 passed、8 skipped、0 failed；跳過的是既有 WebKit 假麥克風錄音案例，Chromium 對應案例已執行。
+- 最後社群專項 e2e：10 passed，涵蓋兩種瀏覽器；SQL 的 7 項交易／權限測試包含隔日上限重置。
+- 文件相對連結、staged diff 與行長檢查通過，已目視檢查桌面及 iPhone 的預覽／全文截圖。
+- SQL 僅在隔離的 PGlite 資料庫測試，未套用正式 Supabase，未執行遠端 Advisors 或修改 migration history。
+- 使用者執行完整 0006 前應確認美元獎勵值與上限，成功後檢查 RLS／函式權限與 Database Advisors，再用兩個真實測試帳號驗證。
+- 多連線並行收藏的資料庫壓力、真實帳號切換及正式 OAuth／同步需部署後人工確認；本機測試未對正式帳號或資料產生副作用。
+
 Supabase 官方文件已核對：
 
 - [Database functions](https://supabase.com/docs/guides/database/functions)：RPC、SECURITY DEFINER 的 search_path、擁有權檢查與撤銷預設執行權限。
