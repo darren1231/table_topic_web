@@ -1,16 +1,16 @@
 -- 社群論壇第一版。請由專案擁有者在 Supabase Dashboard → SQL Editor → New query 執行。
 -- 步驟：1. 先確認 0001～0005 已依序執行。2. 貼上本檔完整內容並按 Run。
--- 3. 確認交易成功後部署同版前端。4. 用兩個測試帳號驗證發布／收藏與 AI 餘額。
+-- 3. 整檔只執行一次，確認交易成功後部署同版前端。4. 用兩個測試帳號驗證發布／收藏與代幣餘額。
 -- 本檔不含金鑰，不需在瀏覽器放入 service_role。所有社群表預設拒絕直接存取。
--- 可調常數：private.community_reward_credit()=1 美元 AI 額度；community_reward_cap()=10 次／作者／台北日。
--- share_reward 的 amount=0（不發代幣），detail.credit_usd 計入既有 AI 額度。取消收藏不刪除防重紀錄。
+-- 可調常數：private.community_reward_tokens()=20 代幣；community_reward_cap()=10 次／作者／台北日（最多 200 代幣）。
+-- share_reward 的 amount=20，不寫 credit_usd；計入既有代幣餘額，可循原流程兌換 AI 額度。取消收藏不刪除防重紀錄。
 begin;
 alter table public.token_ledger drop constraint token_ledger_kind_check;
 alter table public.token_ledger add constraint token_ledger_kind_check
   check (kind in ('check_in', 'miss_penalty', 'makeup', 'penalty_refund', 'check_in_adjust', 'exchange', 'share_reward'));
 create unique index token_ledger_community_save_idx on public.token_ledger ((detail ->> 'community_save_id')) where kind = 'share_reward';
 
-create function private.community_reward_credit() returns numeric language sql immutable set search_path = '' as $$ select 1::numeric $$;
+create function private.community_reward_tokens() returns integer language sql immutable set search_path = '' as $$ select 20 $$;
 create function private.community_reward_cap() returns integer language sql immutable set search_path = '' as $$ select 10 $$;
 create function private.community_user() returns uuid language plpgsql stable security definer set search_path = '' as $$
 declare v_id uuid := auth.uid();
@@ -169,7 +169,7 @@ end $$;
 create function public.community_save(p_post_id uuid, p_saved boolean default true) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v_user uuid := private.community_user(); v_post public.community_posts; v_save public.community_saves;
-  v_new uuid; v_reward numeric := 0; v_snapshot jsonb;
+  v_new uuid; v_reward integer := 0; v_snapshot jsonb;
 begin
   if p_saved is null then raise exception 'Invalid community input' using errcode = '22023'; end if;
   perform pg_advisory_xact_lock(hashtextextended('community-save:' || v_user::text || p_post_id::text,0));
@@ -193,9 +193,9 @@ begin
       perform pg_advisory_xact_lock(hashtextextended(v_post.author_id::text,0));
       if (select count(*) from public.token_ledger where user_id = v_post.author_id and day = private.token_today() and kind = 'share_reward')
         < private.community_reward_cap() then
-        v_reward := private.community_reward_credit();
-        insert into public.token_ledger (user_id,day,kind,amount,detail) values (v_post.author_id,private.token_today(),'share_reward',0,
-          jsonb_build_object('credit_usd',v_reward,'community_save_id',v_new,'post_id',p_post_id));
+        v_reward := private.community_reward_tokens();
+        insert into public.token_ledger (user_id,day,kind,amount,detail) values (v_post.author_id,private.token_today(),'share_reward',v_reward,
+          jsonb_build_object('community_save_id',v_new,'post_id',p_post_id));
       end if;
     end if;
   else update public.community_saves set active = false where post_id = p_post_id and user_id = v_user; end if;
@@ -237,7 +237,7 @@ begin
   return query select
     (select coalesce(sum(u.estimated_cost),0::numeric) from public.ai_usage u where u.user_id = auth.uid()),
     (select coalesce(sum((t.detail->>'credit_usd')::numeric),0::numeric) from public.token_ledger t
-      where t.user_id = auth.uid() and t.kind in ('exchange','share_reward'));
+      where t.user_id = auth.uid() and t.kind = 'exchange');
 end $$;
 -- 明確撤銷預設 PUBLIC／anon 權限；僅開放有身分檢查的公開 RPC。
 do $$

@@ -20,7 +20,7 @@ describe('community SQL authorization and reward transactions', { concurrency: f
   before(async () => {
     db = createDatabase(); await initializeUsageDatabase(db, users);
     for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0004_user_feedback.sql',
-      '0006_community.sql', '20261227010657_community_token_rewards.sql']) {
+      '0005_translation_usage_kind.sql', '0006_community.sql']) {
       await db.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
   });
@@ -162,16 +162,9 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     assert.equal((await db.query(`select count(*)::int n from public.token_ledger
       where user_id=$1 and kind='miss_penalty'`, [users.member])).rows[0].n, 1);
   });
-  test('reapplying the upgrade preserves ledger and save history and keeps helpers private', async () => {
+  test('0006 defines token rewards directly and keeps helpers private', async () => {
     await db.exec('reset role');
-    const ledger = (await db.query('select * from public.token_ledger order by id')).rows;
-    const saves = (await db.query('select * from public.community_saves order by id')).rows;
-    const migration = await readFile(path.join(__dirname,
-      '../supabase/migrations/20261227010657_community_token_rewards.sql'), 'utf8');
-    await db.exec(migration);
-    await db.exec(migration);
-    assert.deepEqual((await db.query('select * from public.token_ledger order by id')).rows, ledger);
-    assert.deepEqual((await db.query('select * from public.community_saves order by id')).rows, saves);
+    assert.equal((await db.query('select private.community_reward_tokens() as tokens')).rows[0].tokens, 20);
     assert.equal((await db.query("select to_regprocedure('private.community_reward_credit()') as old")).rows[0].old, null);
     await caller();
     await assert.rejects(db.query('select private.community_reward_tokens()'), { code: '42501' });
