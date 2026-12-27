@@ -29,6 +29,15 @@ test('post validation enforces Unicode limits, required content, tags, language 
 });
 const post = { ...content, id: '11111111-1111-4111-8111-111111111111', created_at: '2026-12-26T00:00:00Z',
   author_name: 'Learner', like_count: 0, save_count: 0, is_owner: false, liked: false, saved: true };
+
+test('summary validation accepts optional improved excerpts, counts Unicode characters, and rejects invalid remote data', () => {
+  const summary = { id: post.id, created_at: post.created_at, title: post.title, excerpt: post.before,
+    language: post.language, author_name: post.author_name, like_count: 0, save_count: 0 };
+  assert.equal(Domain.validSummary(summary), true);
+  assert.equal(Domain.validSummary({ ...summary, after: '😀'.repeat(120) }), true);
+  for (const after of [null, 42, {}, '😀'.repeat(121)]) assert.equal(Domain.validSummary({ ...summary, after }), false);
+  assert.equal(Domain.validSummary({ ...summary, after: 'Improved', privateData: 'secret' }), false);
+});
 test('saved community copies validate remote data, enter the new queue, deduplicate sources and survive local failure', () => {
   const { create } = require('../public/practice-repository.js');
   let raw = '{"history":[]}', fail = false, syncs = 0;

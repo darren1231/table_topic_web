@@ -96,7 +96,7 @@
         const open = text('button', row.title); open.type = 'button'; open.className = 'text-button'; open.dataset.communityPost = row.id;
         const click = () => openPost(row.id); open.addEventListener('click', click);
         listCleanups.push(() => open.removeEventListener('click', click));
-        article.append(open, text('p', row.excerpt), text('small', `${row.language} · ${row.author_name || t('community.anonymous')}`),
+        article.append(open, sentenceComparison(row.excerpt, row.after), text('small', `${row.language} · ${row.author_name || t('community.anonymous')}`),
           text('p', t('community.counts', { likes: row.like_count, saves: row.save_count })));
         return article;
       });
@@ -111,16 +111,27 @@
       $('communityReportReason').value = '';
       $('communityDetailDialog')?.close(); $('communityDetailBody')?.replaceChildren();
     }
+    function sentenceComparison(before, after) {
+      const card = document.createElement('div'); card.className = 'comparison-card community-comparison';
+      for (const [key, value] of [['before', before], ['after', after]]) {
+        if (typeof value !== 'string') continue;
+        const sentence = document.createElement('div'); sentence.className = `sentence-${key}`;
+        const label = text('span', t(`community.field.${key}`)); label.className = 'sentence-tag';
+        sentence.append(label, text('p', value, true)); card.append(sentence);
+      }
+      return card;
+    }
     function renderDetail() {
       $('communityDetailStatus').textContent = detailMessage ? t(detailMessage) : '';
       $('communityDetailTitle').textContent = post?.title || '';
       $('communityDetailTitle').setAttribute('translate', 'no');
       const blocks = [];
       if (post) {
-        for (const key of Object.keys(Domain.limits).filter(key => key !== 'title')) {
+        blocks.push(sentenceComparison(post.before, post.after));
+        for (const key of Object.keys(Domain.limits).filter(key => !['title', 'before', 'after'].includes(key))) {
           if (!post[key]) continue;
-          const section = document.createElement('section');
-          section.append(text('h3', t(`community.field.${key}`)), text('p', post[key], true)); blocks.push(section);
+          const note = document.createElement('p');
+          note.append(text('strong', `${t(`community.field.${key}`)}: `), text('span', post[key], true)); blocks.push(note);
         }
         blocks.push(text('p', `${post.language} · ${post.author_name || t('community.anonymous')} · ${post.tags.join(', ')}`, true));
         blocks.push(text('p', t('community.counts', { likes: post.like_count, saves: post.save_count })));

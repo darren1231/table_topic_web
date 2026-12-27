@@ -7,7 +7,8 @@ const initial = () => ({ id, title: 'A learning tip', before: 'Original example'
   is_owner: false, like_count: 0, save_count: 0, liked: false, saved: false });
 function mocks(sandbox) {
   let post = initial(), profile = null, published = null, reported = null;
-  const summary = () => ({ id: post.id, title: post.title, excerpt: post.before.slice(0, 120), created_at: post.created_at,
+  const summary = () => ({ id: post.id, title: post.title, excerpt: Array.from(post.before).slice(0, 120).join(''),
+    after: Array.from(post.after).slice(0, 120).join(''), created_at: post.created_at,
     language: post.language, author_name: post.author_name, like_count: post.like_count, save_count: post.save_count });
   sandbox.handleRpc('community_profile', () => ({ body: profile }));
   sandbox.handleRpc('community_set_profile', request => {
@@ -68,9 +69,25 @@ test('forum loads summaries first, then saves a validated new card, toggles like
   const server = mocks(sandbox); server.setPost({ before: '原句' }); await prepare(page);
   await page.locator('#communityEntry').click();
   await expect(page.locator('#communityList [data-community-post]')).toHaveCount(1);
+  const preview = page.locator('#communityList .comparison-card');
+  await expect(preview.locator('.sentence-before')).toContainText('原句');
+  await expect(preview.locator('.sentence-after')).toContainText('An improved example');
+  await expect(preview.locator('.sentence-tag')).toHaveText(['Original sentence', 'Improved sentence']);
+  const beforeBox = await preview.locator('.sentence-before').boundingBox();
+  const afterBox = await preview.locator('.sentence-after').boundingBox();
+  if (testInfo.project.name === 'webkit-iphone') expect(afterBox.y).toBeGreaterThanOrEqual(beforeBox.y + beforeBox.height - 1);
+  else { expect(Math.abs(afterBox.y - beforeBox.y)).toBeLessThan(1); expect(afterBox.x).toBeGreaterThan(beforeBox.x); }
   expect(sandbox.calls.filter(call => call.path.endsWith('/community_get'))).toHaveLength(0);
   await page.locator('#communityList [data-community-post]').click();
   await expect(page.locator('#communityDetailTitle')).toHaveText('A learning tip');
+  const detail = page.locator('#communityDetailBody .comparison-card');
+  await expect(detail.locator('.sentence-before')).toContainText('原句');
+  await expect(detail.locator('.sentence-after')).toContainText('An improved example');
+  await expect(detail.locator('.sentence-tag')).toHaveText(['Original sentence', 'Improved sentence']);
+  await expect(page.locator('#communityDetailBody')).toContainText('Explain one detail.');
+  const grammarBelow = await page.locator('#communityDetailBody').evaluate(body =>
+    body.children[1].getBoundingClientRect().top >= body.children[0].getBoundingClientRect().bottom);
+  expect(grammarBelow).toBe(true);
   await page.locator('#communitySave').click();
   await expect(page.locator('#communityDetailStatus')).toHaveText('Saved and added to the new-card queue.');
   await expect(page.locator('#communitySave')).toBeDisabled();
@@ -89,6 +106,22 @@ test('forum loads summaries first, then saves a validated new card, toggles like
   await expect(page.locator('#reviewCountNew')).toHaveText('1');
   await page.locator('#languageSelect').selectOption('ja-JP');
   await expect(page.locator('#reviewSession .review-prompt')).toHaveText('原句');
+  await page.locator('#revealAnswerButton').click();
+  await expect(page.locator('#reviewSession')).toContainText('An improved example');
+  await expect(page.locator('#reviewLibrary')).toContainText('原句');
+  await expect(page.locator('#reviewLibrary')).toContainText('An improved example');
+});
+
+test('older list RPCs without improved excerpts still display the original and open full comparisons', async ({ signedInPage: page, sandbox }) => {
+  const server = mocks(sandbox);
+  sandbox.handleRpc('community_list', () => {
+    const { after, ...legacy } = server.summary(); return { body: [legacy] };
+  });
+  await prepare(page); await page.locator('#communityEntry').click();
+  await expect(page.locator('#communityList .sentence-before')).toContainText('Original example');
+  await expect(page.locator('#communityList .sentence-after')).toHaveCount(0);
+  await page.locator('#communityList [data-community-post]').click();
+  await expect(page.locator('#communityDetailBody .sentence-after')).toContainText('An improved example');
 });
 test('guests see sign-in guidance and all four forum and guide translations', async ({ guestPage: page, sandbox }) => {
   await prepare(page); await seedCard(page); await page.locator('#reviewNavButton').click();

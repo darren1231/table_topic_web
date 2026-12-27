@@ -203,6 +203,7 @@ npm run e2e
    5. `supabase/migrations/0004_user_feedback.sql`（只執行一次）。
    6. `supabase/migrations/0005_translation_usage_kind.sql`（可重複執行；操作與檢查見[翻譯用量資料庫升級](#翻譯用量資料庫升級)）。
    7. `supabase/migrations/0006_community.sql`（只執行一次；中文步驟與驗證見[社群論壇資料庫升級](#社群論壇資料庫升級)）。
+   8. `supabase/migrations/0007_community_list_after.sql`（整檔執行一次；新增列表改善句摘要，已套用 0006 者只執行此檔）。
 3. 把管理員 email 加入 `public.app_admins`（[管理員後台](#管理員後台)）。
 4. 在 Google Cloud 建立 OAuth client，並在 Supabase 開啟 Google 登入。
 5. 在 Supabase 的 URL Configuration 加入正式網址與 Preview 網址。
@@ -502,14 +503,20 @@ GitHub token 是選填。未設定時仍可送出回饋、查看進度及進行�
 
 ## 社群論壇資料庫升級
 
-先確認 `0001`–`0005` 均已執行。使用專案擁有者帳號，在 Supabase Dashboard 的 **SQL Editor → New query** 貼上
+**已套用 `0006` 的專案不要重跑或修改該檔，直接執行下述 `0007`。** 首次安裝先確認 `0001`–`0005` 均已執行。
+使用專案擁有者帳號，在 Supabase Dashboard 的 **SQL Editor → New query** 貼上
 [0006_community.sql](supabase/migrations/0006_community.sql) 的完整內容，整檔執行一次；不要只選取其中幾段。
 檔案包在交易內，發生錯誤請先停止並處理原因；失敗回滾後可整檔重試，成功後不要重複執行。
 
-`0006` 直接包含分享代幣獎勵，整檔執行一次即可，不需要額外升級 SQL。資料庫更新成功後再部署同版網站。
+`0006` 直接包含分享代幣獎勵。接著在新的 SQL Editor 查詢貼上
+[0007_community_list_after.sql](supabase/migrations/0007_community_list_after.sql)，**整檔執行一次**。
+`0007` 僅替換列表 RPC，保留原有權限、分頁、排序與獎勵，新增改善句摘要 `after`，與原句 `excerpt` 各截前 120 字。
+資料庫更新成功後再部署同版網站；若 RPC 尚未回傳 `after`，前端仍可顯示原句並開啟完整對照。
+論壇列表與全文使用原句／改善句對照卡，桌面左右並排、手機上下排列；文法與補充資訊顯示於全文對照卡下方。
 
-預設每次他人首次收藏獎勵 **20 代幣**，作者每台北日最多 **10 筆（200 代幣）**。需要調整時，修改 `0006` 中的
-`private.community_reward_tokens()`；每日次數由 `private.community_reward_cap()` 控制（預設 10）。
+預設每次他人首次收藏獎勵 **20 代幣**，作者每台北日最多 **10 筆（200 代幣）**。獎勵由
+`private.community_reward_tokens()` 定義；每日次數由 `private.community_reward_cap()` 控制（預設 10）。
+後續若需調整獎勵常數，應新增 migration，不修改已部署的 `0006`。
 帳本 `share_reward.amount=20`，不寫 `detail.credit_usd`，直接納入既有代幣餘額 `token_status.balance`。
 使用者可透過既有兌換流程換取 AI 額度；分享代幣遵循既有漏簽扣罰及補簽規則，不視為每日簽到。前端不能設定獎勵數量或日期。
 
@@ -531,6 +538,7 @@ select private.community_reward_tokens() as reward_tokens, private.community_rew
 
 請用兩個網站測試帳號驗證：A 發布、B 收藏後新卡數增加，A 重新整理代幣面板可看到增加 20 代幣（若有待結算漏簽，面板會先扣除罰款）；B 重複收藏或取消再收藏不重給，
 A 自收藏不給獎勵。另驗證下架後 B 的個人副本保留，以及管理員載入檢舉後可隱藏貼文。
+確認列表可直接看見兩句的 120 字摘要，全文保留完整兩句與標籤，手機無水平溢出；收藏卡在卡片庫與複習翻面後也能看到改善句。
 SQL Editor 的擁有者查詢沒有一般使用者登入身分，不能直接用它測試會員 RPC；請透過登入網站操作。
 部署前也請檢查 Supabase 的 Database Advisors。完整設計及限制見[社群論壇計畫](docs/plans/2026-12-26-community-forum.md)。
 

@@ -28,6 +28,30 @@ test('guests cannot open a publishing preview or send community requests', async
   assert.equal(Boolean(f.$('communityShareDialog').open), false); assert.equal(f.calls.length, 0);
   assert.equal(f.messages.at(-1), 'community.signInRequired'); f.c.dispose();
 });
+
+test('list and detail show labeled sentence comparisons; older summaries keep the original visible', async () => {
+  const f = fixture();
+  f.adapter.list = async () => [{ ...post, excerpt: post.before }];
+  f.adapter.get = async () => ({ ...post, grammarExplanation: 'A grammar note' });
+  await f.c.initialize(); await f.c.load();
+  const article = f.$('communityList').children[0];
+  const comparison = article.children.find(node => node.className?.includes('comparison-card'));
+  assert.ok(comparison);
+  assert.equal(comparison.children[0].children[0].textContent, 'community.field.before');
+  assert.equal(comparison.children[0].children[1].textContent, 'Old');
+  assert.equal(comparison.children[1].children[1].textContent, 'New');
+  await f.c.openPost(post.id);
+  const detail = f.$('communityDetailBody').children;
+  assert.ok(detail[0].className.includes('comparison-card'));
+  assert.equal(detail[0].children[1].children[1].textContent, 'New');
+  assert.equal(detail[1].children[1].textContent, 'A grammar note');
+  f.adapter.list = async () => [{ id: post.id, title: post.title, excerpt: 'Older original', language: post.language }];
+  await f.c.load();
+  const legacy = f.$('communityList').children[0].children.find(node => node.className?.includes('comparison-card'));
+  assert.equal(legacy.children[0].children[1].textContent, 'Older original');
+  assert.equal(legacy.children.length, 1);
+  f.c.dispose();
+});
 test('a preview defaults private questions off, detects personal data and sends only after explicit confirmation', async () => {
   const f = fixture(); await f.c.initialize();
   await f.c.openShare({ ...post, before: 'Contact ada@example.com', topic: 'Private', question: 'Private?', answer: 'Do not share' });

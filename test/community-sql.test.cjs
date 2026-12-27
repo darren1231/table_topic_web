@@ -7,7 +7,11 @@ const users = { member: '00000000-0000-0000-0000-000000000001', other: '00000000
   admin: '00000000-0000-0000-0000-000000000003', unconfirmed: '00000000-0000-0000-0000-000000000004' };
 const content = { title: 'Title', before: 'Before', after: 'After', language: 'en-US', tags: [],
   grammarIssue: '', grammarExplanation: '', grammarRule: '', grammarExample: '', topic: '', question: '' };
-let db, id;
+let db, id, listContract;
+async function listPermissions() {
+  return (await db.query(`select proacl::text,proowner,prosecdef,provolatile,proconfig,proargnames
+    from pg_proc where oid='public.community_list(integer)'::regprocedure`)).rows;
+}
 async function caller(user = users.member, role = 'authenticated') {
   await db.exec('reset role');
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify(user ? { sub: user } : {})]);
@@ -20,11 +24,15 @@ describe('community SQL authorization and reward transactions', { concurrency: f
   before(async () => {
     db = createDatabase(); await initializeUsageDatabase(db, users);
     for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0004_user_feedback.sql',
-      '0005_translation_usage_kind.sql', '0006_community.sql']) {
+      '0005_translation_usage_kind.sql', '0006_community.sql', '0007_community_list_after.sql']) {
+      if (name === '0007_community_list_after.sql') listContract = await listPermissions();
       await db.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
   });
   after(async () => { await db?.close(); });
+  test('0007 preserves existing list RPC permissions, owner, arguments and security settings', async () => {
+    assert.deepEqual(await listPermissions(), listContract);
+  });
   test('only confirmed members publish explicit whitelisted previews and summaries omit full bodies', async () => {
     await caller(null, 'anon'); await assert.rejects(rpc('community_list', [0]), { code: '42501' });
     await caller(users.unconfirmed); await assert.rejects(rpc('community_profile'), { code: '42501' });
@@ -35,7 +43,17 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     id = (await rpc('community_publish', [content])).id;
     const rows = await rpc('community_list', [0]);
     assert.equal(rows.length, 1); assert.equal(rows[0].excerpt, 'Before');
-    assert.equal('after' in rows[0], false); assert.equal('author_id' in rows[0], false); assert.equal('email' in rows[0], false);
+    assert.equal(rows[0].after, 'After'); assert.equal('author_id' in rows[0], false); assert.equal('email' in rows[0], false);
+  });
+  test('list truncates both excerpts at 120 Unicode characters while detail keeps complete sentences', async () => {
+    await caller();
+    const before = '😀'.repeat(121), after = '改善'.repeat(61);
+    const post = await rpc('community_publish', [{ ...content, before, after }]);
+    const summary = (await rpc('community_list', [0])).find(row => row.id === post.id);
+    assert.equal(summary.excerpt, '😀'.repeat(120));
+    assert.equal(summary.after, '改善'.repeat(60));
+    assert.equal((await rpc('community_get', [post.id])).after, after);
+    await rpc('community_withdraw', [post.id]);
   });
   test('self saves give no tokens; distinct saves award 20 once, capped at 200 per author and Taipei day', async () => {
     await caller();

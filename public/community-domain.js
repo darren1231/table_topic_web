@@ -36,10 +36,11 @@
     return post && uuid(post.id) && Number.isFinite(Date.parse(post.created_at))
       && typeof post.title === 'string' && Array.from(post.title).length <= 100
       && typeof post.excerpt === 'string' && Array.from(post.excerpt).length <= 120
+      && (!Object.hasOwn(post, 'after') || typeof post.after === 'string' && Array.from(post.after).length <= 120)
       && ['zh-TW', 'en-US', 'ja-JP', 'ar'].includes(post.language)
       && (post.author_name === null || typeof post.author_name === 'string' && Array.from(post.author_name).length <= 40)
       && ['like_count', 'save_count'].every(key => Number.isSafeInteger(post[key]) && post[key] >= 0)
-      && Object.keys(post).every(key => ['id', 'created_at', 'title', 'excerpt', 'language', 'author_name', 'like_count', 'save_count'].includes(key));
+      && Object.keys(post).every(key => ['id', 'created_at', 'title', 'excerpt', 'after', 'language', 'author_name', 'like_count', 'save_count'].includes(key));
   }
   function postToCard(post, now = Date.now()) {
     if (!validPost(post)) throw new TypeError('Invalid community post');

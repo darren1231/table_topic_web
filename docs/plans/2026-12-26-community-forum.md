@@ -13,11 +13,20 @@
 
 community_profiles 保存本人暱稱、匿名選擇與守則同意。community_posts 只保存發布預覽確認的白名單內容，不引用私人 user_data。
 公開內容包含標題、原句、改善句、文法欄位、語言、標籤；topic／question 預設空白，使用者勾選才帶入。
-列表固定每頁 20 筆摘要，只有 id、時間、標題、120 字前段、語言、暱稱、讚數與收藏數；點開才取得完整內容，不傳作者 Email 或 UUID。
+列表固定每頁 20 筆摘要，只有 id、時間、標題、原句 excerpt 與改善句 after 各前 120 字、語言、暱稱、讚數與收藏數；點開才取得完整內容，不傳作者 Email 或 UUID。
 
 所有社群表啟用 RLS 並撤銷直接讀寫權限。公開 RPC 檢查已確認登入者；管理員額外透過既有 app_admins 與 auth.users 確認身分，不信任可修改的 user_metadata。
 SECURITY DEFINER 的 RPC 為使用者指定架構，固定空 search_path、完整 schema 名稱，撤銷 PUBLIC／anon 權限後僅授權 authenticated。
 內部函式位於 private，不授權瀏覽器角色。SQL Editor 手動執行 0006 前須已有 0001～0005。
+
+## 原句／改善句對照修正（使用者測試回饋）
+
+- 0006 已由使用者套用正式 Supabase，保持原檔不變；新增 0007_community_list_after.sql，以 create or replace 更新 community_list。
+- 新列表在原有 excerpt 外回傳 left(content->>'after',120)，沿用登入驗證、20 筆分頁、排序與既有 EXECUTE 權限；不變更資料表或獎勵。
+- 前端允許缺少 after 的舊摘要，只顯示原句並可開啟全文；若 after 存在，必須是最多 120 個 Unicode 字元的字串，其他未知欄位仍拒收。
+- 列表與全文共用 comparison-card／sentence-before／sentence-after 呈現，保留背景色與原句／改善句標籤；社群專用樣式在桌面左右雙欄，手機上下排列，不改動分析結果樣式。
+- 全文文法、題目等補充資訊置於對照卡下方；使用 textContent 及 translate="no" 保留原文，避免執行使用者標記。
+- 收藏卡片庫原有兩句格式及複習翻面流程無需修改，以 e2e 驗證收藏卡的原句與改善句皆保留。
 
 ## 收藏與獎勵
 
@@ -89,13 +98,14 @@ S1 沿用 controller 工廠，純函式直接匯出；S2 未新增策略或 subs
 
 ## 完成驗證與部署界線
 
-- 2026-12-27 代幣變更的 npm test：653 passed，四語系 809 個 UI 訊息驗證通過。
-- 完整 npm run e2e：158 passed、8 skipped、0 failed；跳過的是既有 WebKit 假麥克風錄音案例，Chromium 對應案例已執行。
-- 社群 e2e 共 10 項，涵蓋兩種瀏覽器；SQL 的 10 項交易／權限測試包含隔日上限重置、分享美元紀錄排除、漏簽扣罰／補簽及 0006 直接定義代幣獎勵。
-- PGlite 六個 SQL suite 依序執行共 87 passed；分檔並行曾觸發記憶體不足，改用 `--test-concurrency=1` 後全過。
+- 2026-12-27 對照卡修正的 npm test：657 passed，四語系 809 個 UI 訊息驗證通過。
+- 完整 npm run e2e：160 passed、8 skipped、0 failed；跳過的是既有 WebKit 假麥克風錄音案例，Chromium 對應案例已執行。
+- 社群 e2e 共 12 項，涵蓋兩種瀏覽器的列表／全文對照、手機上下排列、舊 RPC 相容、收藏卡片庫與複習翻面。
+- SQL 的 12 項社群測試載入完整 0001–0007，包含雙摘要 Unicode 120 字截斷、全文保留、RPC 權限不變及既有獎勵／扣罰規則。
+- PGlite 六個 SQL suite 使用 `--test-concurrency=1` 依序執行共 89 passed，避免分檔並行造成記憶體不足。
 - 文件相對連結、staged diff 與行長檢查通過，已目視檢查桌面及 iPhone 的預覽／全文截圖。
-- SQL 僅在隔離的 PGlite 資料庫測試，未套用正式 Supabase，未執行遠端 Advisors 或修改 migration history。
-- 0006 尚未套用正式 Supabase；代幣版本直接合併於 0006，無額外升級 migration。確認 0001–0005 已套用後，整檔執行 0006 一次；執行前確認代幣獎勵值與上限，成功後檢查 RLS／函式權限與 Database Advisors，再用兩個真實測試帳號驗證。
+- 本次 0007 僅在隔離的 PGlite 資料庫測試，未由本任務套用正式 Supabase，未執行遠端 Advisors 或修改 migration history。
+- 0006 已套用正式 Supabase，不修改也不重跑。已安裝者整檔執行 0007 一次；首次安裝確認 0001–0005 後依序執行 0006、0007，各一次。成功後檢查 RPC 權限與 Database Advisors，再用兩個真實測試帳號驗證。
 - 多連線並行收藏的資料庫壓力、真實帳號切換及正式 OAuth／同步需部署後人工確認；本機測試未對正式帳號或資料產生副作用。
 
 Supabase 官方文件已核對：
