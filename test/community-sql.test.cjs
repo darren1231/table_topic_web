@@ -19,7 +19,8 @@ async function rpc(name, args = [], casts = []) {
 describe('community SQL authorization and reward transactions', { concurrency: false }, () => {
   before(async () => {
     db = createDatabase(); await initializeUsageDatabase(db, users);
-    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0004_user_feedback.sql', '0006_community.sql']) {
+    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0004_user_feedback.sql',
+      '0006_community.sql', '20261227010657_community_token_rewards.sql']) {
       await db.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
   });
@@ -36,11 +37,11 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     assert.equal(rows.length, 1); assert.equal(rows[0].excerpt, 'Before');
     assert.equal('after' in rows[0], false); assert.equal('author_id' in rows[0], false); assert.equal('email' in rows[0], false);
   });
-  test('self saves give no credit; distinct saves award once, cap all posts per author and reach AI balance', async () => {
+  test('self saves give no tokens; distinct saves award 20 once, capped at 200 per author and Taipei day', async () => {
     await caller();
     assert.equal((await rpc('community_save', [id, true])).reward, 0);
     await caller(users.other);
-    assert.equal((await rpc('community_save', [id, true])).reward, 1);
+    assert.equal((await rpc('community_save', [id, true])).reward, 20);
     assert.equal((await rpc('community_save', [id, true])).reward, 0);
     await rpc('community_save', [id, false]);
     assert.equal((await rpc('community_save', [id, true])).reward, 0);
@@ -50,10 +51,14 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     }
     await caller();
     const balance = (await db.query('select * from public.get_my_ai_balance()')).rows[0];
-    assert.equal(Number(balance.bonus_credit), 10);
-    assert.equal(Number((await rpc('get_my_token_status')).balance), 0);
+    assert.equal(Number(balance.bonus_credit), 0);
+    const status = await rpc('get_my_token_status');
+    assert.equal(Number(status.balance), 200);
+    assert.equal(status.checkedIn, false);
     await db.exec('reset role');
     assert.equal((await db.query("select count(*)::int n from public.token_ledger where kind='share_reward'")).rows[0].n, 10);
+    const rewards = (await db.query("select amount,detail from public.token_ledger where kind='share_reward'")).rows;
+    assert.ok(rewards.every(row => row.amount === 20 && !('credit_usd' in row.detail)));
   });
   test('likes are idempotent, author withdrawal hides new reads but saved snapshots remain recoverable', async () => {
     await caller(users.other);
@@ -93,7 +98,7 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     for (const table of ['community_profiles', 'community_posts', 'community_likes', 'community_saves', 'community_reports']) {
       await assert.rejects(db.query(`select * from public.${table}`), { code: '42501' });
     }
-    await assert.rejects(db.query('select private.community_reward_credit()'), { code: '42501' });
+    await assert.rejects(db.query('select private.community_reward_tokens()'), { code: '42501' });
     await assert.rejects(rpc('admin_community_reports', [0]), { code: '42501' });
     const post = await rpc('community_publish', [content]);
     await caller(users.other); await rpc('community_report', [post.id, 'Contains personal information']);
@@ -112,7 +117,66 @@ describe('community SQL authorization and reward transactions', { concurrency: f
     const post = await rpc('community_publish', [content]);
     await db.exec(`reset role; create or replace function private.token_today() returns date
       language sql stable security definer set search_path = '' as $$ select '2099-01-02'::date $$;`);
-    await caller(users.other); assert.equal((await rpc('community_save', [post.id, true])).reward, 1);
-    await caller(); assert.equal(Number((await db.query('select * from public.get_my_ai_balance()')).rows[0].bonus_credit), 11);
+    await caller(users.other); assert.equal((await rpc('community_save', [post.id, true])).reward, 20);
+    await caller(); assert.equal(Number((await db.query('select * from public.get_my_ai_balance()')).rows[0].bonus_credit), 0);
+    assert.equal(Number((await rpc('get_my_token_status')).balance), 220);
+  });
+  test('legacy dollar rewards no longer fund AI; exchange credit still does', async () => {
+    await db.exec('reset role');
+    await db.query(`insert into public.token_ledger(user_id,day,kind,amount,detail) values
+      ($1,'2099-01-01','share_reward',0,'{"credit_usd":12}'),
+      ($1,'2099-01-01','exchange',0,'{"credit_usd":0.25}')`, [users.member]);
+    await caller();
+    assert.equal(Number((await db.query('select * from public.get_my_ai_balance()')).rows[0].bonus_credit), 0.25);
+    assert.equal(Number((await rpc('get_my_token_status')).balance), 220);
+  });
+  test('share tokens fund makeup, incur missed-day penalties, and never count as check-ins', async () => {
+    await db.exec('reset role');
+    await db.query('delete from public.token_ledger where user_id=$1', [users.member]);
+    await db.query(`insert into public.token_ledger(user_id,day,kind,amount,streak)
+      values ($1,'2098-12-31','check_in',200,1)`, [users.member]);
+    await caller();
+    const post = await rpc('community_publish', [content]);
+    await caller(users.other);
+    assert.equal((await rpc('community_save', [post.id, true])).reward, 20);
+    await caller();
+    const status = await rpc('get_my_token_status');
+    assert.equal(Number(status.balance), 170);
+    assert.equal(status.checkedIn, false);
+    assert.equal(status.canMakeup, true);
+    const madeUp = await rpc('makeup_yesterday');
+    assert.equal(Number(madeUp.balance), 20);
+    assert.equal(madeUp.checkedIn, false);
+    await db.exec('reset role');
+    assert.deepEqual((await db.query(`select kind,amount from public.token_ledger
+      where user_id=$1 and kind in ('miss_penalty','penalty_refund') order by kind`, [users.member])).rows,
+    [{ kind: 'miss_penalty', amount: -50 }, { kind: 'penalty_refund', amount: 50 }]);
+    await db.exec(`create or replace function private.token_today() returns date
+      language sql stable security definer set search_path = '' as $$ select '2099-01-03'::date $$;`);
+    await caller();
+    const nextDay = await rpc('get_my_token_status');
+    assert.equal(Number(nextDay.balance), 0);
+    assert.equal(nextDay.checkedIn, false);
+    await assert.rejects(rpc('makeup_yesterday'), { code: '22023' });
+    await db.exec('reset role');
+    assert.equal((await db.query(`select count(*)::int n from public.token_ledger
+      where user_id=$1 and kind='miss_penalty'`, [users.member])).rows[0].n, 1);
+  });
+  test('reapplying the upgrade preserves ledger and save history and keeps helpers private', async () => {
+    await db.exec('reset role');
+    const ledger = (await db.query('select * from public.token_ledger order by id')).rows;
+    const saves = (await db.query('select * from public.community_saves order by id')).rows;
+    const migration = await readFile(path.join(__dirname,
+      '../supabase/migrations/20261227010657_community_token_rewards.sql'), 'utf8');
+    await db.exec(migration);
+    await db.exec(migration);
+    assert.deepEqual((await db.query('select * from public.token_ledger order by id')).rows, ledger);
+    assert.deepEqual((await db.query('select * from public.community_saves order by id')).rows, saves);
+    assert.equal((await db.query("select to_regprocedure('private.community_reward_credit()') as old")).rows[0].old, null);
+    await caller();
+    await assert.rejects(db.query('select private.community_reward_tokens()'), { code: '42501' });
+    const post = await rpc('community_publish', [content]);
+    await caller(users.other);
+    assert.equal((await rpc('community_save', [post.id, true])).reward, 20);
   });
 });

@@ -22,7 +22,7 @@ function mocks(sandbox) {
   sandbox.handleRpc('community_get', () => ({ body: post }));
   sandbox.handleRpc('community_save', () => {
     const already = post.saved; post = { ...post, saved: true, save_count: 1 };
-    return { body: { post, already, reward: already || post.is_owner ? 0 : 1 } };
+    return { body: { post, already, reward: already || post.is_owner ? 0 : 20 } };
   });
   sandbox.handleRpc('community_like', request => {
     const liked = request.postDataJSON().p_liked; post = { ...post, liked, like_count: liked ? 1 : 0 }; return { body: post };

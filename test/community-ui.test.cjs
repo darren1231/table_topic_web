@@ -14,7 +14,7 @@ function fixture(signedIn = true) {
   const adapter = { session: async () => session, watchSession: handler => { auth = handler; return () => { unsubscribed++; }; },
     profile: async () => null, setProfile: async (...args) => { calls.push(['profile', ...args]); },
     publish: async value => { calls.push(['publish', value]); return post; }, list: async page => { calls.push(['list', page]); return []; },
-    get: async () => post, save: async () => ({ post, reward: 1, already: false }), like: async (_id, liked) => ({ ...post, liked }),
+    get: async () => post, save: async () => ({ post, reward: 20, already: false }), like: async (_id, liked) => ({ ...post, liked }),
     report: async () => true, withdraw: async () => true };
   let writes = 0, fail = false;
   const repository = create({ load: () => ({ history: [] }), write: () => { if (fail) throw Error('quota'); writes++; } });
@@ -73,7 +73,7 @@ test('repeated loads share one request and account switches discard a pending sa
   await Promise.all([f.c.load(), f.c.load()]); assert.equal(f.calls.filter(([name]) => name === 'list').length, 1);
   await f.c.openPost(post.id);
   let finish; f.adapter.save = () => new Promise(done => { finish = done; });
-  const saving = f.c.save(); f.setSession(null); finish({ post, reward: 1, already: false }); await saving;
+  const saving = f.c.save(); f.setSession(null); finish({ post, reward: 20, already: false }); await saving;
   assert.equal(f.writes(), 0); assert.equal(f.$('communityDetailDialog').open, false);
   f.c.dispose();
 });
@@ -89,7 +89,7 @@ test('data replacement during a save discards its old local commit, while report
   const f = fixture(); f.adapter.get = async () => ({ ...post, is_owner: true }); await f.c.initialize(); await f.c.openPost(post.id);
   let finish; f.adapter.save = () => new Promise(done => { finish = done; });
   const saving = f.c.save(); f.repository.restoreRemote({ history: [] });
-  finish({ post, reward: 1, already: false }); await saving;
+  finish({ post, reward: 20, already: false }); await saving;
   assert.equal(f.repository.getSnapshot().reviewCards.length, 0);
   f.$('communityReportReason').value = 'Please moderate'; await f.c.report();
   assert.equal(f.$('communityDetailStatus').textContent, 'community.reported');

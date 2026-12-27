@@ -24,8 +24,9 @@ SECURITY DEFINER 的 RPC 為使用者指定架構，固定空 search_path、完�
 - 收藏先由伺服器 RPC 建立防重紀錄與獎勵，再由 practice-repository.saveCommunityPost 驗證並複製為新卡，introducedAt／dueAt 均為 null。
 - 本機失敗不宣稱成功；重試同一 RPC 不重給獎勵，再嘗試本機提交。若貼文已下架，既有收藏者可取回自己首次收藏的快照，其他人無法新收藏。
 - 社群來源 ID 防止重複建卡，包含已封存或垃圾桶的既有副本；作者下架或管理員隱藏不會刪除個人副本。
-- 獎勵單位沿用既有 AI 餘額的美元單位。可調 SQL 常數 community_reward_credit()=1、community_reward_cap()=10；每次他人首次收藏加 1 美元，每位作者每台北日最多 10 次。
-- token_ledger.kind='share_reward'、amount=0，不額外發可兌換代幣；detail.credit_usd 計入 get_my_ai_balance 的 bonus_credit。
+- 2026-12-27 決定獎勵改為既有每日簽到的代幣。可調 SQL 常數 community_reward_tokens()=20、community_reward_cap()=10；每次他人首次收藏加 20 代幣，每位作者每台北日最多 10 次（200 代幣）。
+- token_ledger.kind='share_reward'、amount=20，不寫 detail.credit_usd；token_status.balance 加總既有帳本。使用者可循既有代幣兌換流程換取 AI 額度，get_my_ai_balance 的 bonus_credit 僅納入 exchange。
+- 分享代幣不視為 check_in／makeup，不增加簽到連續天數；settle_missed_days 會納入其餘額扣罰，makeup_yesterday 可使用代幣並退回昨日罰款。餘額不足的補簽整筆回滾。
 - 自收藏無獎勵；同一人對同一貼文只考慮首次收藏。取消僅更新 active，不刪紀錄；超過上限的首次收藏不在隔日補發。
 - 收藏與帳本同一交易，以使用者／貼文鎖防重、既有作者代幣鎖序列化每日跨貼文上限。帳本失敗整筆收藏回滾。
 - 個人卡片與伺服器收藏並非跨裝置原子交易，文件與錯誤提示保留本機重試語意。
@@ -88,12 +89,13 @@ S1 沿用 controller 工廠，純函式直接匯出；S2 未新增策略或 subs
 
 ## 完成驗證與部署界線
 
-- 最終 npm test：650 passed，四語系 809 個 UI 訊息驗證通過。
+- 2026-12-27 代幣變更的 npm test：653 passed，四語系 809 個 UI 訊息驗證通過。
 - 完整 npm run e2e：158 passed、8 skipped、0 failed；跳過的是既有 WebKit 假麥克風錄音案例，Chromium 對應案例已執行。
-- 最後社群專項 e2e：10 passed，涵蓋兩種瀏覽器；SQL 的 7 項交易／權限測試包含隔日上限重置。
+- 社群 e2e 共 10 項，涵蓋兩種瀏覽器；SQL 的 10 項交易／權限測試包含隔日上限重置、舊美元紀錄排除、漏簽扣罰／補簽及可重跑升級。
+- PGlite 六個 SQL suite 依序執行共 87 passed；分檔並行曾觸發記憶體不足，改用 `--test-concurrency=1` 後全過。
 - 文件相對連結、staged diff 與行長檢查通過，已目視檢查桌面及 iPhone 的預覽／全文截圖。
 - SQL 僅在隔離的 PGlite 資料庫測試，未套用正式 Supabase，未執行遠端 Advisors 或修改 migration history。
-- 使用者執行完整 0006 前應確認美元獎勵值與上限，成功後檢查 RLS／函式權限與 Database Advisors，再用兩個真實測試帳號驗證。
+- 新安裝依序執行完整 0006 與 20261227010657_community_token_rewards.sql；已套用舊版 0006 僅執行後者，勿重跑 0006。升級不改寫歷史帳本或補發獎勵，舊分享美元額度停止計入，永久防重及兌換額度保留。執行前確認代幣獎勵值與上限，成功後檢查 RLS／函式權限與 Database Advisors，再用兩個真實測試帳號驗證。
 - 多連線並行收藏的資料庫壓力、真實帳號切換及正式 OAuth／同步需部署後人工確認；本機測試未對正式帳號或資料產生副作用。
 
 Supabase 官方文件已核對：

@@ -43,7 +43,7 @@
 **回饋與複習**
 - 社群論壇：從目前複習卡或卡片庫按「分享」，先修改發布預覽、檢查疑似個資，設定暱稱或匿名並同意守則，確認後才公開給所有登入使用者。題目／主題預設不帶入，不傳錄音、逐字稿、評分或複習進度，也不呼叫 AI 改寫。
 - 論壇依最新分頁，每頁只取得 20 筆摘要，點開才載入全文。可按讚／取消、檢舉、收藏進自己的新卡佇列；作者可下架，管理員可載入檢舉並隱藏貼文，已收藏副本仍保留。收藏沿用每日新卡名額與間隔複習，同一來源不重複建卡。
-- 分享獎勵：他人首次收藏時，作者獲得 1 美元 AI 額度，每位作者每台北日最多 10 筆；自收藏與重複收藏不計，取消再收藏不重給。SQL 常數可調，不額外發代幣；本機收藏寫入失敗可安全重試。
+- 分享獎勵：他人首次收藏時，作者獲得 20 代幣，每位作者每台北日最多 10 筆（200 代幣）；自收藏與重複收藏不計，取消再收藏不重給。SQL 常數可調，代幣可透過既有流程兌換 AI 額度；本機收藏寫入失敗可安全重試。
 - AI 教練：評分、優點、逐句改善與英文文法解說。
 - 內建教練：不需要登入、不呼叫 AI，提供基本回饋。
 - 複習卡：分析完成後，改善比較句與文法修正預設不勾選；手動勾選才加入新卡佇列，取消勾選可移到垃圾桶，再勾選可恢復。卡片庫支援搜尋、篩選與批次管理。
@@ -504,11 +504,17 @@ GitHub token 是選填。未設定時仍可送出回饋、查看進度及進行�
 
 先確認 `0001`–`0005` 均已執行。使用專案擁有者帳號，在 Supabase Dashboard 的 **SQL Editor → New query** 貼上
 [0006_community.sql](supabase/migrations/0006_community.sql) 的完整內容，整檔執行一次；不要只選取其中幾段。
-檔案包在交易內，發生錯誤請先停止並處理原因；失敗回滾後可整檔重試，成功後不要重複執行。資料庫更新成功後再部署同版網站。
+檔案包在交易內，發生錯誤請先停止並處理原因；失敗回滾後可整檔重試，成功後不要重複執行。
 
-預設每次他人首次收藏獎勵 **1 美元 AI 額度**，作者每台北日最多 **10 筆**。需要調整時，在執行前修改檔案中的
-`private.community_reward_credit()` 與 `private.community_reward_cap()`。帳本 `share_reward.amount=0`，不另發代幣，
-`detail.credit_usd` 納入既有 AI 額度查詢。前端不能設定獎勵數量或日期。
+接著整檔執行 [分享代幣獎勵升級](supabase/migrations/20261227010657_community_token_rewards.sql)。
+**已套用舊版 0006 的專案只需執行此升級檔，不要重跑 0006**；新安裝則依序執行兩檔。
+升級檔可重跑，不改寫歷史帳本、不補發歷史收藏，也不清除永久防重紀錄。舊版分享美元紀錄不再計入 AI 額度，既有代幣兌換額度仍保留。
+資料庫更新成功後再部署同版網站。
+
+預設每次他人首次收藏獎勵 **20 代幣**，作者每台北日最多 **10 筆（200 代幣）**。需要調整時，修改升級檔中的
+`private.community_reward_tokens()`；每日次數由 `private.community_reward_cap()` 控制（預設 10）。
+帳本 `share_reward.amount=20`，不寫 `detail.credit_usd`，直接納入既有代幣餘額 `token_status.balance`。
+使用者可透過既有兌換流程換取 AI 額度；分享代幣遵循既有漏簽扣罰及補簽規則，不視為每日簽到。前端不能設定獎勵數量或日期。
 
 SQL Editor 可用以下唯讀查詢檢查設定；社群表均應啟用 RLS，匿名角色不可執行社群 RPC，登入角色可執行：
 
@@ -523,10 +529,10 @@ select p.proname, p.proconfig,
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and (p.proname like 'community_%' or p.proname like 'admin_community_%');
 
-select private.community_reward_credit() as reward_usd, private.community_reward_cap() as daily_reward_count;
+select private.community_reward_tokens() as reward_tokens, private.community_reward_cap() as daily_reward_count;
 ```
 
-請用兩個網站測試帳號驗證：A 發布、B 收藏後新卡數增加，A 重新整理 AI 餘額可看到額度；B 重複收藏或取消再收藏不重給，
+請用兩個網站測試帳號驗證：A 發布、B 收藏後新卡數增加，A 重新整理代幣面板可看到增加 20 代幣（若有待結算漏簽，面板會先扣除罰款）；B 重複收藏或取消再收藏不重給，
 A 自收藏不給獎勵。另驗證下架後 B 的個人副本保留，以及管理員載入檢舉後可隱藏貼文。
 SQL Editor 的擁有者查詢沒有一般使用者登入身分，不能直接用它測試會員 RPC；請透過登入網站操作。
 部署前也請檢查 Supabase 的 Database Advisors。完整設計及限制見[社群論壇計畫](docs/plans/2026-12-26-community-forum.md)。

@@ -7,7 +7,7 @@ const post = { id: '11111111-1111-4111-8111-111111111111', created_at: '2026-12-
 test('community adapter uses bounded RPCs and validates complete post results without DOM side effects', async () => {
   const calls = [];
   const adapter = createCommunityAdapter({ client: { rpc: async (name, params) => {
-    calls.push([name, params]); return { data: name === 'community_list' ? [] : name === 'community_save' ? { post, reward: 1, already: false } : post };
+    calls.push([name, params]); return { data: name === 'community_list' ? [] : name === 'community_save' ? { post, reward: 20, already: false } : post };
   } } });
   await adapter.list(2); await adapter.get(post.id); await adapter.save(post.id);
   assert.deepEqual(calls, [['community_list', { p_page: 2 }], ['community_get', { p_post_id: post.id }],
