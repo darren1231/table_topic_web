@@ -1,7 +1,9 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./usage-stats.js'), require('./admin-feedback.js'));
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./usage-stats.js'), require('./admin-feedback.js'), require('./community-adapter.js'), require('./community-admin.js'));
+  }
   else {
-    const api = factory(root.UsageStats, root.AdminFeedbackUI);
+    const api = factory(root.UsageStats, root.AdminFeedbackUI, root.CommunityAdapter, root.CommunityAdminUI);
     root.AdminUI = api;
     root.I18n.ready.then(async () => {
       const select = document.getElementById('adminLanguage');
@@ -21,12 +23,13 @@
       await controller.initialize();
     });
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (UsageStats, AdminFeedbackUI) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (UsageStats, AdminFeedbackUI, CommunityAdapter, CommunityAdminUI) {
   function createAdminController({ client, document, t, getLocale = () => 'zh-TW', onLocaleChange = () => {},
     now = () => new Date(), schedule = fn => setTimeout(fn, 0), redirectTo }) {
     const byId = id => document.getElementById(id);
     let records = [], tokenRecords = [], session = null, authorized = false, version = 0, statusKey = 'admin.signInRequired';
     const feedback = AdminFeedbackUI.createFeedbackAdmin({ client, document, t, getLocale, onDenied: loadError });
+    const community = CommunityAdminUI.createCommunityAdmin({ document, t, adapter: CommunityAdapter.createCommunityAdapter({ client }) });
     const money = value => `US$${Number(value).toFixed(6)}`;
     const number = value => new Intl.NumberFormat(getLocale()).format(value);
     const dateText = value => {
@@ -54,6 +57,7 @@
       statusKey = key;
       authorized = false; records = []; tokenRecords = [];
       feedback.clear();
+      community.setSession(null, false);
       byId('adminData').classList.add('hidden');
       byId('adminStatus').textContent = t(statusKey);
       byId('adminUserRows').replaceChildren();
@@ -114,6 +118,7 @@
       if (!tokenRows.length) { const node = row([t('admin.noTokenRecords')]); node.children[0].colSpan = 4; tokenRows.push(node); }
       byId('adminTokenRows').replaceChildren(...tokenRows);
       feedback.render();
+      community.render();
     }
     async function loadSession(nextSession) {
       const ticket = ++version;
@@ -129,7 +134,8 @@
         const feedbackRows = await client.rpc('admin_list_feedback');
         if (ticket !== version) return;
         if (feedbackRows.error || !Array.isArray(feedbackRows.data)) return loadError(feedbackRows.error || { code: 'INVALID_RESPONSE', message: 'Expected feedback records' });
-        records = data; tokenRecords = tokens.data; authorized = true; feedback.setRecords(feedbackRows.data); userOptions(); render();
+        records = data; tokenRecords = tokens.data; authorized = true; feedback.setRecords(feedbackRows.data);
+        community.setSession(nextSession, true); userOptions(); render();
       } catch (error) { if (ticket === version) loadError(error); }
     }
     async function refresh() {
@@ -154,6 +160,7 @@
     }
     async function initialize() {
       feedback.initialize();
+      community.initialize();
       labels(); deny(); buttons();
       byId('adminPeriod').value ||= 'month'; byId('adminKind').value ||= 'all';
       for (const id of ['adminPeriod', 'adminKind', 'adminUserFilter']) byId(id).onchange = render;

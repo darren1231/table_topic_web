@@ -1,7 +1,8 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./practice-data.js'), require('./review-cards.js'));
-  else root.PracticeRepository = factory(root.PracticeData, root.ReviewCards);
-})(globalThis, function (data, reviewCards) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./practice-data.js'), require('./review-cards.js'), require('./community-domain.js'));
+  } else root.PracticeRepository = factory(root.PracticeData, root.ReviewCards, root.CommunityDomain);
+})(globalThis, function (data, reviewCards, community) {
   const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   function freeze(value) {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -199,6 +200,13 @@
           return { status: 'rated', card, event };
         });
       },
+      saveCommunityPost(post, { now = Date.now } = {}) {
+        const value = community.postToCard(post, now());
+        const match = root.reviewCards.find(card => card.sourceCommunityPostId === post.id);
+        if (match) return { status: match.status === 'trashed' ? 'trashed' : 'duplicate', card: clone(match) };
+        return this.addReviewCard(value);
+      },
+      getCommunityCardStatus: id => root.reviewCards.find(card => card.sourceCommunityPostId === id)?.status || null,
       addReviewCard(entry) {
         const value = clone(entry); checkEntry('reviewCards', value);
         const text = value => typeof value === 'string' ? value.trim().normalize('NFC') : '';

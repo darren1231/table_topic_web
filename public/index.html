@@ -19,6 +19,7 @@
       </a>
       <div class="top-actions">
         <button type="button" class="secondary token-header" id="tokenHeader"></button>
+        <button type="button" class="secondary" id="communityNavButton" data-nav="community" data-community-i18n="community.title">社群論壇</button>
         <button class="review-badge-button" id="reviewNavButton" type="button" title="今日複習">🧠 <span id="reviewNavLabel">複習</span> <b id="dueReviewCount">0</b></button>
         <div class="settings-menu-wrap">
           <button class="settings-button" id="settingsButton" type="button" title="設定" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsMenu">⚙ <span>設定</span> <i aria-hidden="true">⌄</i></button>
@@ -75,6 +76,12 @@
         <button class="entry-card translate-entry-card" id="translateEntry" type="button" data-nav="translate">
           <span class="entry-icon" aria-hidden="true">🌐</span>
           <span class="entry-copy"><strong>隨處翻譯</strong><span>輸入一句話，看看三種不同的表達方式。</span></span>
+          <span class="entry-arrow" aria-hidden="true">→</span>
+        </button>
+        <button class="entry-card" id="communityEntry" type="button" data-nav="community">
+          <span class="entry-icon" aria-hidden="true">◎</span>
+          <span class="entry-copy"><strong data-community-i18n="community.title">社群論壇</strong>
+            <span data-community-i18n="community.entryHint">分享學習技巧，收藏成為自己的複習卡。被他人首次收藏可得 20 代幣，每台北日最多 200 代幣。</span></span>
           <span class="entry-arrow" aria-hidden="true">→</span>
         </button>
         <button class="entry-card review-entry-card" type="button" data-practice-flow="review">
@@ -280,6 +287,24 @@
       </section>
     </main>
 
+    <main id="communityView" class="app-view hidden">
+      <section class="page-hero compact-hero">
+        <button type="button" class="back-button" data-nav="home">← <span data-community-i18n="community.home">返回首頁</span></button>
+        <h1 data-community-i18n="community.title">社群論壇</h1>
+        <p data-community-i18n="community.entryHint">分享學習技巧，收藏成為自己的複習卡。被他人首次收藏可得 20 代幣，每台北日最多 200 代幣。</p>
+      </section>
+      <section class="topic-panel">
+        <button type="button" class="primary" id="communitySignIn" data-community-i18n="community.signIn">登入</button>
+        <button type="button" class="secondary" id="communityRefresh" data-community-i18n="community.refresh">重新整理</button>
+        <p id="communityMessage" role="status" aria-live="polite"></p>
+        <div id="communityList"></div>
+        <nav class="library-pagination" id="communityPagination">
+          <button type="button" id="communityPrevious" data-community-i18n="community.previous">上一頁</button>
+          <span id="communityPage"></span>
+          <button type="button" id="communityNext" data-community-i18n="community.next">下一頁</button>
+        </nav>
+      </section>
+    </main>
     <main id="trendsView" class="app-view hidden">
       <section class="page-hero compact-hero"><button class="back-button" data-nav="home">← <span>返回首頁</span></button><p class="eyebrow">SCORE JOURNEY</p><h1>看見你的成長軌跡</h1><p>每一次練習都算數。回顧分數變化，找到穩定進步的方向。</p></section>
       <section class="trend-toolbar" aria-label="成績趨勢篩選"><div class="language-tabs" id="trendLanguageFilter"><button class="active" data-language="all">全部</button><button data-language="zh-TW">中文</button><button data-language="en-US">English</button></div><label><span>顯示期間</span><select id="trendPeriod"><option value="10">最近 10 次</option><option value="30">最近 30 次</option><option value="all">全部紀錄</option></select></label></section>
@@ -391,6 +416,66 @@
       <div class="dialog-actions"><button class="secondary" value="cancel">取消</button><button class="primary" id="libraryEditSaveButton" type="button">儲存修改</button></div>
     </form>
   </dialog>
+  <dialog class="app-dialog" id="communityShareDialog" aria-labelledby="communityShareTitle" aria-describedby="communityShareWarning">
+    <div class="dialog-card community-dialog">
+      <h2 id="communityShareTitle" data-community-i18n="community.preview">發布預覽</h2>
+      <p class="security-note" id="communityShareWarning" data-community-i18n="community.publicWarning">以下內容將公開給所有登入使用者。</p>
+      <p class="field-help" data-community-i18n="community.limits"></p>
+      <div class="settings-grid library-edit-grid">
+        <label class="full-field"><span data-community-i18n="community.field.title">標題</span><input id="communityField_title"></label>
+        <label class="full-field"><span data-community-i18n="community.field.before">原句</span><textarea id="communityField_before" rows="3"></textarea></label>
+        <label class="full-field"><span data-community-i18n="community.field.after">改善句</span><textarea id="communityField_after" rows="3"></textarea></label>
+        <label><span data-community-i18n="community.field.language">語言</span><select id="communityField_language">
+          <option value="zh-TW" data-community-i18n="translation.language.zhTW"></option>
+          <option value="en-US" data-community-i18n="translation.language.enUS"></option>
+          <option value="ja-JP" data-community-i18n="translation.language.jaJP"></option>
+          <option value="ar" data-community-i18n="translation.language.ar"></option>
+        </select></label>
+        <label><span data-community-i18n="community.field.tags">標籤（逗號分隔）</span><input id="communityField_tags"></label>
+        <label class="full-field"><span data-community-i18n="community.field.grammarIssue">文法問題</span>
+          <textarea id="communityField_grammarIssue" rows="2"></textarea></label>
+        <label class="full-field"><span data-community-i18n="community.field.grammarExplanation">文法說明</span>
+          <textarea id="communityField_grammarExplanation" rows="2"></textarea></label>
+        <label class="full-field"><span data-community-i18n="community.field.grammarRule">文法規則</span>
+          <textarea id="communityField_grammarRule" rows="2"></textarea></label>
+        <label class="full-field"><span data-community-i18n="community.field.grammarExample">文法例句</span>
+          <textarea id="communityField_grammarExample" rows="2"></textarea></label>
+      </div>
+      <label class="check-line"><input type="checkbox" id="communityIncludeQuestion">
+        <span data-community-i18n="community.includeQuestion">同時公開原題目與主題（預設不帶入）</span></label>
+      <div id="communityQuestionFields" class="settings-grid hidden">
+        <label><span data-community-i18n="community.field.topic">主題</span><input id="communityField_topic"></label>
+        <label><span data-community-i18n="community.field.question">題目</span><textarea id="communityField_question" rows="2"></textarea></label>
+      </div>
+      <fieldset><legend data-community-i18n="community.profile">公開暱稱與守則</legend>
+        <label><span data-community-i18n="community.field.nickname">社群暱稱（最多 40 字，不用 Email）</span><input id="communityNickname"></label>
+        <label class="check-line"><input type="checkbox" id="communityAnonymous"><span data-community-i18n="community.anonymous">匿名</span></label>
+        <label class="check-line"><input type="checkbox" id="communityRules"><span data-community-i18n="community.rules">
+          我同意不發布個資、廣告或不當內容；下架後已收藏的副本仍會保留。</span></label>
+      </fieldset>
+      <div id="communityPrivacy" aria-live="polite"></div>
+      <p id="communityShareStatus" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="communityCancel" data-community-i18n="community.cancel">取消</button>
+        <button type="button" class="primary" id="communityPublish" data-community-i18n="community.publish">確認並發布</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog class="app-dialog" id="communityDetailDialog" aria-labelledby="communityDetailTitle">
+    <div class="dialog-card community-dialog">
+      <div class="dialog-head"><h2 id="communityDetailTitle"></h2>
+        <button type="button" id="communityCloseDetail" class="secondary" data-community-i18n="community.close">關閉</button></div>
+      <div id="communityDetailBody"></div>
+      <p id="communityDetailStatus" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" class="primary" id="communitySave" data-community-i18n="community.save">收藏進我的閃卡</button>
+        <button type="button" class="secondary" id="communityLike" data-community-i18n="community.like">按讚</button>
+        <button type="button" class="secondary" id="communityWithdraw" data-community-i18n="community.withdraw">下架我的貼文</button>
+      </div>
+      <label><span data-community-i18n="community.reportReason">檢舉理由（最多 1000 字）</span><textarea id="communityReportReason" rows="2"></textarea></label>
+      <button type="button" class="secondary" id="communityReport" data-community-i18n="community.report">送出檢舉</button>
+    </div>
+  </dialog>
   <dialog class="app-dialog" id="tokenDialog">
     <div class="dialog-card token-card">
       <div class="dialog-head"><h2 id="tokenTitle"></h2><button type="button" class="dialog-close" id="tokenClose">×</button></div>
@@ -434,6 +519,9 @@
   <script src="speech-controller.js" defer></script>
   <script src="speech-metrics.js" defer></script>
   <script src="practice-stats.js" defer></script>
+  <script src="community-domain.js" defer></script>
+  <script src="community-adapter.js" defer></script>
+  <script src="community-ui.js" defer></script>
   <script src="practice-stats-ui.js" defer></script>
   <script src="review-cards.js" defer></script>
   <script src="practice-report.js" defer></script>

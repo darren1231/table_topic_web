@@ -128,3 +128,32 @@
 @media(max-width:600px){.advice-actions{width:100%;flex-wrap:wrap}.advice-actions button{flex:1}}
 
 .review-playback-actions{margin-top:14px}
+
+/* Community content remains plain text and wraps on narrow screens. */
+.community-dialog { max-height: 82vh; overflow-y: auto; }
+.community-dialog textarea { width: 100%; min-height: 72px; }
+.community-post { padding: 18px; margin: 14px 0; border: 1px solid var(--line); border-radius: 14px; }
+.community-post button { white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.community-post p, #communityDetailBody p, #communityPrivacy p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.community-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 12px; }
+.community-comparison > div { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
+.community-comparison p { margin: 0; }
+.community-comparison .sentence-after { border-top: 0; border-inline-start: 1px solid var(--line); }
+.community-comparison > .sentence-before:only-child { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .community-comparison { grid-template-columns: minmax(0, 1fr); }
+  .community-comparison .sentence-after { border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+#communityPrivacy { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#communityPrivacy mark { background: #ffe391; color: #332600; }
+#communityShareDialog .check-line { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+#communityShareDialog input[type=checkbox] { width: auto; flex-shrink: 0; margin-top: 4px; }
+@media (max-width: 760px) {
+  #communityNavButton { display: none; }
+  .community-dialog .settings-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.community-dialog input, .community-dialog textarea, .community-dialog select { font: inherit; max-width: 100%; }
+.community-dialog fieldset { min-width: 0; margin: 14px 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.community-dialog fieldset > label:not(.check-line) { display: grid; gap: 8px; }
+.community-dialog fieldset input:not([type=checkbox]) { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }

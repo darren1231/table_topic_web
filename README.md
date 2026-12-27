@@ -41,6 +41,9 @@
 - 完整稿保留原本獨立播放鍵與分段、停頓、速度、聲音選擇及暫停／續播操作。
 
 **回饋與複習**
+- 社群論壇：從目前複習卡或卡片庫按「分享」，先修改發布預覽、檢查疑似個資，設定暱稱或匿名並同意守則，確認後才公開給所有登入使用者。題目／主題預設不帶入，不傳錄音、逐字稿、評分或複習進度，也不呼叫 AI 改寫。
+- 論壇依最新分頁，每頁只取得 20 筆摘要，點開才載入全文。可按讚／取消、檢舉、收藏進自己的新卡佇列；作者可下架，管理員可載入檢舉並隱藏貼文，已收藏副本仍保留。收藏沿用每日新卡名額與間隔複習，同一來源不重複建卡。
+- 分享獎勵：他人首次收藏時，作者獲得 20 代幣，每位作者每台北日最多 10 筆（200 代幣）；自收藏與重複收藏不計，取消再收藏不重給。SQL 常數可調，代幣可透過既有流程兌換 AI 額度；本機收藏寫入失敗可安全重試。
 - AI 教練：評分、優點、逐句改善與英文文法解說。
 - 內建教練：不需要登入、不呼叫 AI，提供基本回饋。
 - 複習卡：分析完成後，改善比較句與文法修正預設不勾選；手動勾選才加入新卡佇列，取消勾選可移到垃圾桶，再勾選可恢復。卡片庫支援搜尋、篩選與批次管理。
@@ -98,6 +101,9 @@
 | `public/practice-repository.js` | 持有唯一的練習資料，提供歷史、手動建卡、首次評分、每日名額設定與用量等領域動作及隔離快照 |
 | `public/review-cards.js` | 純邏輯：每日共用名額、確定性穿插佇列、分析選項、卡片草稿與不可變的評分及批次排程 |
 | `public/review-ui.js` | 管理每日新卡設定、共用計數、目前卡片朗讀與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
+| `public/community-domain.js` | 個資位置偵測、公開內容白名單、欄位驗證與收藏轉卡片的純邏輯 |
+| `public/community-adapter.js` | 社群 RPC／Auth 協定、摘要與全文驗證、公開錯誤映射，不操作 DOM |
+| `public/community-ui.js`、`public/community-admin.js` | 論壇與發布預覽、帳號切換及取消保護、按需載入檢舉與隱藏貼文 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
 | `public/byok.js` | 只封裝啟用時的 BYOK 供應商請求、專案設定、計價與 API 轉錄；不選擇 provider，也不呼叫系統 AI。 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
@@ -196,6 +202,8 @@ npm run e2e
    4. 先依[簽章密碼與部署順序](#簽章密碼與部署順序)設定 Vercel，再執行 `supabase/migrations/0003_signed_usage_and_tokens.sql` 並插入資料庫簽章密碼。
    5. `supabase/migrations/0004_user_feedback.sql`（只執行一次）。
    6. `supabase/migrations/0005_translation_usage_kind.sql`（可重複執行；操作與檢查見[翻譯用量資料庫升級](#翻譯用量資料庫升級)）。
+   7. `supabase/migrations/0006_community.sql`（只執行一次；中文步驟與驗證見[社群論壇資料庫升級](#社群論壇資料庫升級)）。
+   8. `supabase/migrations/0007_community_list_after.sql`（整檔執行一次；新增列表改善句摘要，已套用 0006 者只執行此檔）。
 3. 把管理員 email 加入 `public.app_admins`（[管理員後台](#管理員後台)）。
 4. 在 Google Cloud 建立 OAuth client，並在 Supabase 開啟 Google 登入。
 5. 在 Supabase 的 URL Configuration 加入正式網址與 Preview 網址。
@@ -488,9 +496,51 @@ GitHub token 是選填。未設定時仍可送出回饋、查看進度及進行�
 | [GLOSSARY.md](GLOSSARY.md) | 名詞表：使用者、管理員、額度、使用紀錄等 |
 | [docs/adr/](docs/adr/) | 重要決策紀錄 |
 | [docs/plans/](docs/plans/) | 各階段的實作計畫 |
-| [社群分享筆記與收藏閃卡計畫](docs/plans/2026-12-23-community-sharing.md) | 分期規劃與待決定事項（尚未實作） |
+| [社群分享筆記與收藏閃卡計畫](docs/plans/2026-12-23-community-sharing.md) | 原分期規劃；本次實作範圍以新版論壇計畫為準 |
+| [社群論壇第一版](docs/plans/2026-12-26-community-forum.md) | 全體登入使用者論壇、公開預覽、收藏獎勵與驗證規則 |
 | [docs/versioning.md](docs/versioning.md) | 版本管理與發布流程 |
 | [e2e/KNOWN_ISSUES.md](e2e/KNOWN_ISSUES.md) | 瀏覽器測試發現、尚未修正的問題 |
+
+## 社群論壇資料庫升級
+
+**已套用 `0006` 的專案不要重跑或修改該檔，直接執行下述 `0007`。** 首次安裝先確認 `0001`–`0005` 均已執行。
+使用專案擁有者帳號，在 Supabase Dashboard 的 **SQL Editor → New query** 貼上
+[0006_community.sql](supabase/migrations/0006_community.sql) 的完整內容，整檔執行一次；不要只選取其中幾段。
+檔案包在交易內，發生錯誤請先停止並處理原因；失敗回滾後可整檔重試，成功後不要重複執行。
+
+`0006` 直接包含分享代幣獎勵。接著在新的 SQL Editor 查詢貼上
+[0007_community_list_after.sql](supabase/migrations/0007_community_list_after.sql)，**整檔執行一次**。
+`0007` 僅替換列表 RPC，保留原有權限、分頁、排序與獎勵，新增改善句摘要 `after`，與原句 `excerpt` 各截前 120 字。
+資料庫更新成功後再部署同版網站；若 RPC 尚未回傳 `after`，前端仍可顯示原句並開啟完整對照。
+論壇列表與全文使用原句／改善句對照卡，桌面左右並排、手機上下排列；文法與補充資訊顯示於全文對照卡下方。
+
+預設每次他人首次收藏獎勵 **20 代幣**，作者每台北日最多 **10 筆（200 代幣）**。獎勵由
+`private.community_reward_tokens()` 定義；每日次數由 `private.community_reward_cap()` 控制（預設 10）。
+後續若需調整獎勵常數，應新增 migration，不修改已部署的 `0006`。
+帳本 `share_reward.amount=20`，不寫 `detail.credit_usd`，直接納入既有代幣餘額 `token_status.balance`。
+使用者可透過既有兌換流程換取 AI 額度；分享代幣遵循既有漏簽扣罰及補簽規則，不視為每日簽到。前端不能設定獎勵數量或日期。
+
+SQL Editor 可用以下唯讀查詢檢查設定；社群表均應啟用 RLS，匿名角色不可執行社群 RPC，登入角色可執行：
+
+```sql
+select c.relname, c.relrowsecurity
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'community_%';
+
+select p.proname, p.proconfig,
+  has_function_privilege('anon', p.oid, 'execute') as anon_can_execute,
+  has_function_privilege('authenticated', p.oid, 'execute') as member_can_execute
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and (p.proname like 'community_%' or p.proname like 'admin_community_%');
+
+select private.community_reward_tokens() as reward_tokens, private.community_reward_cap() as daily_reward_count;
+```
+
+請用兩個網站測試帳號驗證：A 發布、B 收藏後新卡數增加，A 重新整理代幣面板可看到增加 20 代幣（若有待結算漏簽，面板會先扣除罰款）；B 重複收藏或取消再收藏不重給，
+A 自收藏不給獎勵。另驗證下架後 B 的個人副本保留，以及管理員載入檢舉後可隱藏貼文。
+確認列表可直接看見兩句的 120 字摘要，全文保留完整兩句與標籤，手機無水平溢出；收藏卡在卡片庫與複習翻面後也能看到改善句。
+SQL Editor 的擁有者查詢沒有一般使用者登入身分，不能直接用它測試會員 RPC；請透過登入網站操作。
+部署前也請檢查 Supabase 的 Database Advisors。完整設計及限制見[社群論壇計畫](docs/plans/2026-12-26-community-forum.md)。
 
 ## 常見問題
 

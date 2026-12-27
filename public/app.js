@@ -70,6 +70,7 @@ function applyUiLanguage() {
   systemAiUiController?.render();
   feedbackController?.render();
   translateController?.refresh();
+  communityController.render();
 }
 function initFeedback() {
   const config = window.SUPABASE_CONFIG || {};
@@ -121,10 +122,17 @@ const reviewRepository = {
 const reviewController = ReviewUI.createReviewController({ document,
   repository: reviewRepository, t, ui, toast,
   playTexts: speechController.playTexts, stopPlayback: speechController.stopAll,
+  shareCard: card => communityController.openShare(card),
   confirm: message => window.confirm?.(message) ?? false, now: () => Date.now(),
   getLocale: () => state.language, localDateKey,
   formatDate: PracticeDisplay.formatDate, escapeHtml, finiteNumber,
   safeClass, safeDataId });
+const communityController = CommunityUI.createCommunityController({ document, t, toast, getLocale: () => state.language,
+  adapter: CommunityAdapter.fromConfig({ config: window.SUPABASE_CONFIG, createClient: window.supabase?.createClient }),
+  repository: { saveCommunityPost: post => practiceRepository.saveCommunityPost(post),
+    getCommunityCardStatus: id => practiceRepository.getCommunityCardStatus(id), getGeneration: () => practiceRepository.getGeneration() },
+  onSignIn: () => $('#accountButton').click(), onSaved: reviewController.render,
+  navigate: goToView, confirm: message => window.confirm?.(message) ?? false });
 const practiceStatsController = PracticeStatsUI.createPracticeStatsController({ document,
   stats: PracticeStats, getHistory: () => practiceRepository.getReadOnlySnapshot().history,
   getLocale: () => state.language, ui, t, escapeHtml, finiteNumber,
@@ -844,8 +852,10 @@ function init() {
   reviewController.refreshBadge(); practiceStatsController.renderCalendar(); reviewController.initialize();
   reviewController.render();
   practiceController.initialize();
-  navigationController = Navigation.createNavigation({ window, onNavigate: navigateTo,
-    allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate'],
+  communityController.initialize();
+  navigationController = Navigation.createNavigation({ window,
+    onNavigate: view => { navigateTo(view); communityController.onNavigate(view); },
+    allowedViews: ['home', 'practice', 'calendar', 'review', 'trends', 'guide', 'translate', 'community'],
     hasPendingAuthCallback, onLeave: view => {
       speechController.stopAll();
       if (view === 'translate') translateController?.invalidate();
