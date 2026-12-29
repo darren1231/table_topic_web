@@ -94,3 +94,31 @@ test('editing an unknown legacy card language preserves its value', async ({ sig
   const saved = await page.evaluate(() => practiceRepository.getSnapshot());
   expect(saved.reviewCards[0].language).toBe('fr-CA');
 });
+test('every translation can be listened to, stopped and copied independently', async ({ signedInPage: page, sandbox }) => {
+  await page.addInitScript(() => {
+    window.translationPlayed = []; window.translationCopied = [];
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+      speak: utterance => window.translationPlayed.push([utterance.text, utterance.lang]),
+      cancel() {}, getVoices: () => [], addEventListener() {}, removeEventListener() {}, resume() {},
+    } });
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true,
+      value: { writeText: async text => window.translationCopied.push(text) } });
+  });
+  await page.reload();
+  sandbox.handleApi('respond', () => ({ body: response() }));
+  await page.locator('#translateEntry').click();
+  await page.locator('#translateText').fill('Please check tomorrow');
+  await page.locator('#translateTarget').selectOption('ja-JP');
+  await page.locator('#translateButton').click();
+  for (const variant of variants) {
+    const card = page.locator(`[data-translation-style="${variant.style}"]`);
+    await card.locator('[data-listen-style]').click();
+    await expect(card.locator('[data-listen-style]')).toContainText('停止');
+    await card.locator('[data-listen-style]').click();
+    await card.locator('[data-copy-style]').click();
+    await expect(card).toContainText('已複製');
+  }
+  expect(await page.evaluate(() => window.translationPlayed)).toEqual(variants.map(v => [v.text, 'ja-JP']));
+  expect(await page.evaluate(() => window.translationCopied)).toEqual(variants.map(v => v.text));
+});

@@ -552,6 +552,8 @@ function initTranslate() {
     getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
     onSignIn: () => $('#accountButton').click(), onCreditExhausted: () => tokenController.open(),
     storage: localStorage, makeId, authEvents: window,
+    playTexts: speechController.playTexts, stopAll: speechController.stopAll,
+    copyText: navigator.clipboard?.writeText ? text => navigator.clipboard.writeText(text) : null,
   });
   translateController.initialize();
 }
