@@ -3,6 +3,7 @@ const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { before, after, beforeEach, describe, test } = require('node:test');
 const { createDatabase, initializeUsageDatabase } = require('./helpers/database.cjs');
+const { withLedgerFixtureWrites } = require('./helpers/ledger-fixtures.cjs');
 const { fakeSigningSecret, fakeUserId } = require('./helpers/signing.cjs');
 const { signUsage, signExchange, exchangePayload } = require('../api/_lib/signing.js');
 const other = '00000000-0000-0000-0000-000000000002';
@@ -62,7 +63,8 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
   after(async () => { await database?.close(); });
   beforeEach(async () => {
     await owner();
-    await database.exec('truncate public.ai_usage, public.token_ledger, public.app_admins, private.signing_keys');
+    await withLedgerFixtureWrites(database, () =>
+      database.exec('truncate public.ai_usage, public.token_ledger, public.app_admins, private.signing_keys'));
     await database.query("insert into private.signing_keys values ('usage', $1)", [fakeSigningSecret]);
     await today('2026-11-12');
   });
@@ -104,7 +106,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
       [1, 200, [-50], 150, true], [3, 200, [-50, -50, -50], 50, false], [3, 70, [-50, -20, 0], 0, false],
     ]) {
       await owner();
-      await database.exec('truncate public.token_ledger, public.ai_usage');
+      await withLedgerFixtureWrites(database, () => database.exec('truncate public.token_ledger, public.ai_usage'));
       await database.query("insert into public.token_ledger (user_id, day, kind, amount, streak) values ($1, '2026-11-01', 'check_in', $2, 1)", [fakeUserId, startingBalance]);
       await today(`2026-11-0${2 + gap}`);
       const before = await ledger();

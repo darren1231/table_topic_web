@@ -1,7 +1,29 @@
 -- 執行步驟：確認正式庫已依序套用 0001–0007；在 Supabase SQL Editor 貼上整檔，執行一次。
 -- 預設額度唯一來源為 private.ai_base_credit()；要調整全體預設額度須新增 migration 修改此函式。
+-- 代幣與 AI 用量帳本只能新增，不能修改、逐筆刪除或清空；調錯請新增反向調整並寫明原因。刪帳號 cascade 除外。
 -- 完成後以管理員測試加額、扣額、紀錄；一般使用者確認餘額。不可只執行部分段落。
 begin;
+create function private.forbid_ledger_mutation() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'DELETE' then
+    if pg_trigger_depth() > 1 and not exists (select 1 from auth.users where id = old.user_id) then
+      return old;
+    end if;
+  end if;
+  raise exception 'ledger_append_only' using errcode = '42501';
+end $$;
+revoke all on function private.forbid_ledger_mutation() from public, anon, authenticated;
+
+create trigger token_ledger_append_only_row before update or delete on public.token_ledger
+  for each row execute function private.forbid_ledger_mutation();
+create trigger token_ledger_append_only_truncate before truncate on public.token_ledger
+  for each statement execute function private.forbid_ledger_mutation();
+create trigger ai_usage_append_only_row before update or delete on public.ai_usage
+  for each row execute function private.forbid_ledger_mutation();
+create trigger ai_usage_append_only_truncate before truncate on public.ai_usage
+  for each statement execute function private.forbid_ledger_mutation();
+
 alter table public.token_ledger drop constraint token_ledger_kind_check;
 alter table public.token_ledger add constraint token_ledger_kind_check check
   (kind in ('check_in', 'miss_penalty', 'makeup', 'penalty_refund', 'check_in_adjust', 'exchange', 'share_reward', 'admin_credit'));

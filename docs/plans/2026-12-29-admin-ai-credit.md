@@ -11,6 +11,20 @@
 - `get_my_ai_balance()`：納入 exchange 與 admin_credit，新增 base_credit 結果欄位；原有 spent／bonus_credit 保留。
 - 帳本由資料庫 RPC 擁有，調額只新增 amount=0 的 admin_credit，不修改舊流水；前端不維護第二份可寫帳本。
 
+## 帳本只能新增
+
+尚未部署的 0008 在同一交易加入 `private.forbid_ledger_mutation()`，security definer、空 search_path，撤銷 public／anon／authenticated 呼叫權限。
+token_ledger 與 ai_usage 各有 before update/delete 的 row trigger，以及 before truncate 的 statement trigger。
+UPDATE 與 TRUNCATE 一律拒絕，DELETE 僅在 trigger depth >1 且 auth.users 已無該帳號時放行；其餘回固定的 ledger_append_only（42501）。
+PGlite 觀測到真正刪帳號 cascade 時，兩張表的 trigger depth 都為 2、父帳號均不存在，故採上述兩條件並用，不需放寬。
+直接修改、刪除、清空連資料庫 owner 都被拒絕；刪帳號連帶刪除只影響該帳號。一般管理員調錯時須新增反向調整並寫明原因。
+依使用者調整，後台調整區的這行更正說明直接以繁體中文寫入 admin.html，不經 i18n、不新增 locale key；既有 adminCredit 翻譯不變，不新增事件或狀態。
+
+已搜尋 0001–0008 與 api：正常流程只新增這兩張表的資料，沒有 UPDATE／DELETE／TRUNCATE 需要遷移。
+tokens 與 community SQL suites 在 0008 啟用下驗證打卡、補打、兌換、分享獎勵及記帳；管理員調額既有完整 migration suite 保持啟用保護。
+測試 fixture 清理集中在 test/helpers/ledger-fixtures.cjs，僅於本機 PGlite transaction 暫停指定的四個 trigger，成功即恢復，失敗連同資料一起回滾。
+不修改 migration 保護以容許測試；專項測試另驗證 helper 成功／失敗後保護仍有效。較早 migration 的歷史測試保持原本版本，不套用後續規則。
+
 ## 基本額度與部署取捨
 
 預設額度唯一來源為不可由一般使用者呼叫／修改的 `private.ai_base_credit()`，0008 固定為 1 美元。

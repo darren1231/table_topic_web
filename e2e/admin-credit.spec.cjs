@@ -1,6 +1,7 @@
 const { test, expect } = require('./fixtures.cjs');
 const fs = require('node:fs');
 const messages = JSON.parse(fs.readFileSync('public/locales/en-US.json', 'utf8')).messages;
+const appendOnlyNotice = '紀錄無法修改或刪除；調錯時請新增一筆反向調整並寫明原因。';
 function setup(sandbox) {
   sandbox.mockRpc('admin_list_ai_usage', []);
   sandbox.mockRpc('admin_list_tokens', []);
@@ -26,6 +27,8 @@ function setup(sandbox) {
 async function open(page) {
   await page.goto('/admin'); await expect(page.locator('#adminData')).toBeVisible();
   await page.locator('#adminLanguage').selectOption('en-US');
+  await expect(page.locator('#adminCreditAppendOnly')).toHaveText(appendOnlyNotice);
+  await expect(page.locator('#adminCreditAppendOnly')).not.toHaveAttribute('data-admin-i18n');
   await page.locator('#adminCreditLoad').click();
   await expect(page.locator('#adminCreditRows tr')).toHaveCount(2);
 }
@@ -51,6 +54,7 @@ test('admin searches, sorts, confirms signed adjustments and reads audit history
     const m = JSON.parse(fs.readFileSync(`public/locales/${locale}.json`, 'utf8')).messages;
     await page.locator('#adminLanguage').selectOption(locale);
     await expect(page.locator('#adminCreditTitle')).toHaveText(m['adminCredit.title']);
+    await expect(page.locator('#adminCreditAppendOnly')).toHaveText(appendOnlyNotice);
   }
   await page.locator('#adminSignOut').click();
   await expect(page.locator('#adminCreditRows tr')).toHaveCount(0);
