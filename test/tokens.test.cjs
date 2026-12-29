@@ -54,7 +54,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
   before(async () => {
     database = createDatabase();
     await initializeUsageDatabase(database, { member: fakeUserId, other });
-    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql']) {
+    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0008_admin_ai_credit.sql']) {
       await database.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
     productionClock = (await database.query("select pg_get_functiondef('private.token_today()'::regprocedure) as definition")).rows[0].definition;
@@ -290,7 +290,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
     const result = await exchange(args);
     assert.equal(result.creditAdded, 0.03);
     assert.equal(result.status.balance, 1000);
-    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0.030' }]);
+    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0.030', base_credit: '1' }]);
     const event = (await ledger()).find(row => row.kind === 'exchange');
     assert.equal(event.amount, -2000);
     assert.equal(event.detail.rate_usd, 0.015);
@@ -358,7 +358,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
     await assert.rejects(exchange(signExchange(other, 1, 0.01, fakeSigningSecret, { nonce: args.p_nonce }), other), { code: '22023' });
     assert.deepEqual(await ledger(), after);
     await caller(other);
-    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0' }]);
+    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0', base_credit: '1' }]);
   });
 
   test('exchange validates units and rates, fails closed without a secret, and uses effective token balance', async () => {

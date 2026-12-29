@@ -97,6 +97,39 @@
           <p id="adminFeedbackIssueHint" class="field-help"></p>
         </section>
       </section>
+      <section aria-labelledby="adminCreditTitle">
+        <h2 id="adminCreditTitle" data-admin-i18n="adminCredit.title"></h2>
+        <button type="button" id="adminCreditLoad" data-admin-i18n="adminCredit.load"></button>
+        <div class="settings-grid">
+          <label><span data-admin-i18n="adminCredit.search"></span><input type="search" id="adminCreditSearch"></label>
+          <label><span data-admin-i18n="adminCredit.sort"></span><select id="adminCreditSort">
+            <option value="asc" data-admin-i18n="adminCredit.asc"></option>
+            <option value="desc" data-admin-i18n="adminCredit.desc"></option>
+          </select></label>
+        </div>
+        <p id="adminCreditMessage" role="status" aria-live="polite"></p>
+        <div class="api-ledger-table-wrap"><table class="api-ledger-table">
+          <thead><tr><th>Email</th><th data-admin-i18n="adminCredit.spent"></th><th data-admin-i18n="adminCredit.bonus"></th>
+            <th data-admin-i18n="adminCredit.remaining"></th><th data-admin-i18n="adminCredit.manage"></th></tr></thead>
+          <tbody id="adminCreditRows"></tbody>
+        </table></div>
+        <h3 id="adminCreditSelected"></h3>
+        <form id="adminCreditForm" novalidate>
+          <div class="settings-grid">
+            <label><span data-admin-i18n="adminCredit.amount"></span>
+              <input id="adminCreditAmount" type="text" inputmode="decimal" autocomplete="off" required></label>
+            <label><span data-admin-i18n="adminCredit.reason"></span><textarea id="adminCreditReason" rows="2" required></textarea></label>
+          </div>
+          <button type="submit" id="adminCreditSubmit" data-admin-i18n="adminCredit.submit" disabled></button>
+        </form>
+        <h3 data-admin-i18n="adminCredit.history"></h3>
+        <p id="adminCreditHistoryStatus" role="status" aria-live="polite"></p>
+        <div class="api-ledger-table-wrap"><table class="api-ledger-table">
+          <thead><tr><th data-admin-i18n="adminCredit.time"></th><th data-admin-i18n="adminCredit.admin"></th><th>Email</th>
+            <th data-admin-i18n="adminCredit.amount"></th><th data-admin-i18n="adminCredit.reason"></th></tr></thead>
+          <tbody id="adminCreditHistory"></tbody>
+        </table></div>
+      </section>
       <section aria-labelledby="communityAdminTitle">
         <h2 id="communityAdminTitle"></h2>
         <button type="button" class="secondary" id="communityAdminLoad"></button>
@@ -131,6 +164,8 @@
   <script src="community-domain.js" defer></script>
   <script src="community-adapter.js" defer></script>
   <script src="community-admin.js" defer></script>
+  <script src="admin-credit-adapter.js" defer></script>
+  <script src="admin-credit.js" defer></script>
   <script src="admin.js" defer></script>
 </body>
 </html>

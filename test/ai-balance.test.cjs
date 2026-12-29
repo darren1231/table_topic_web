@@ -8,7 +8,7 @@ const handle = args => require('../api/_lib/balance.js').handleBalance(args);
 test('balance includes bonus credit and rejects invalid bonus totals', async () => {
   const { response } = await run({ spent: '1', bonus: '0.5' });
   assert.deepEqual(await response.json(), { spent: 1, credit: 1.5, balance: 0.5, exhausted: false });
-  for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) assert.equal((await run({ balanceBody: [{ spent: '0', bonus_credit }] })).response.status, 503);
+  for (const bonus_credit of [null, '-1.01', 'NaN', 'Infinity']) assert.equal((await run({ balanceBody: [{ spent: '0', bonus_credit }] })).response.status, 503);
 });
 
 async function run({ method = 'GET', auth = 'Bearer user-placeholder', spent = '0.25', bonus = '0', balanceStatus = 200, balanceBody, credit, fail = false, signingSecret = fakeSigningSecret } = {}) {
@@ -93,4 +93,11 @@ test('balance sends only numeric balance and total Server-Timing for all respons
     const { response } = await run(options);
     assertTiming(response, ['balance', 'total']);
   }
+});
+
+test('admin deductions accept signed bonus and fail closed on base configuration mismatch', async () => {
+  const deducted = await run({ spent: '0.2', bonus: '-0.5' });
+  assert.deepEqual(await deducted.response.json(), { spent: 0.2, credit: 0.5, balance: 0.3, exhausted: false });
+  const mismatch = await run({ balanceBody: [{ spent: '0', bonus_credit: '0', base_credit: '2' }] });
+  assert.equal(mismatch.response.status, 503);
 });

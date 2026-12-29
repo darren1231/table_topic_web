@@ -1,0 +1,51 @@
+# 後台 AI 額度調整
+
+範圍依已確認的任務 B：管理員列出所有使用者的 Email、累計已用、加碼總額與剩餘；可搜尋、依剩餘排序、加減美元額度並查看調整紀錄。
+不修改既有用量或代幣流水，不重跑 0001–0007，不接觸翻譯分支。
+
+## 公開介面與資料擁有者
+
+- `admin_list_ai_credit()`：經確認 Email 的 app_admins 管理員才可讀全部帳號。
+- `admin_adjust_ai_credit(uuid, numeric, text)`：唯一新增調額入口，先驗權限，再驗非零金額、絕對值 ≤100、最多四位小數及必填原因（原文最多 200 字）。
+- `admin_list_ai_credit_adjustments(uuid)`：時間、管理員 Email、目標 Email、金額、原因；按時間與 id 降冪。
+- `get_my_ai_balance()`：納入 exchange 與 admin_credit，新增 base_credit 結果欄位；原有 spent／bonus_credit 保留。
+- 帳本由資料庫 RPC 擁有，調額只新增 amount=0 的 admin_credit，不修改舊流水；前端不維護第二份可寫帳本。
+
+## 基本額度與部署取捨
+
+SQL 無法直接讀取 Vercel 環境變數，因此採不可由一般使用者呼叫／修改的 `private.ai_base_credit()`，預設為 1 美元。
+部署者須核對它與 `AI_USER_CREDIT_USD`（未設時為 1）相同；非預設環境請先改 0008 中該函式的常數再整檔執行一次。
+日後變更時，須透過 SQL Editor 更新此 private 函式並同步修改 API 環境變數、重新部署。
+共用計價函式檢查 RPC 提供的 base_credit；不一致時拒絕提供餘額或呼叫上游 AI，防止錯誤設定繼續計費。
+舊版 RPC 尚無此欄位時保留既有環境值，供部署過渡；正式啟用調額前必須部署新版 API。
+管理頁直接呈現資料庫數值，不自行硬編基本額度。
+
+剩餘為 max(0, 基本＋加碼－累計已用)。加碼可因扣額成為負數，總可用額度仍不可為負。
+調額交易以既有 user advisory lock 序列化同帳號的調額與代幣兌換；在同一交易檢查帳本及用量後新增紀錄。
+這不是預留 AI 花費的系統；已在執行中的 AI 呼叫仍可能稍後新增用量，沿用現有計費限制。
+遠端錯誤／逾時不能保證尚未寫入，前端不自動重送，要求先重載餘額及紀錄；成功後重載失敗則明示已寫入，避免重複提交。
+
+## 前端與非同步流程
+
+沿用 UMD／CommonJS 與既有 admin 組裝模式，新增獨立 RPC adapter 及具 closure 狀態的控制器。
+adapter 驗證遠端資料並映射固定錯誤，不存取 DOM；控制器只以 textContent 建立資料列。
+保留四語系，從「載入使用者」開始查詢，選擇使用者即載入歷史；提交前顯示對象、金額與原因確認。
+
+| 流程 | 狀態 | 事件與合法轉換 |
+| --- | --- | --- |
+| 授權／生命週期 | inactive、denied、ready | initialize → denied；setSession(管理員) → ready；換帳號、登出及 dispose 清空資料並遞增 revision |
+| 列表／調額 | idle、loading、adjusting | idle → loading／adjusting；完成或失敗 → idle；busy 時忽略重複操作；取消確認保持 idle |
+| 歷史 | idle、loading | 選擇使用者 → loading；完成／失敗 → idle；換人遞增 historyRevision；與列表使用獨立 pending 狀態 |
+
+每次 await 回來檢查 revision；歷史另外檢查 historyRevision，舊列表、歷史或調額結果不得污染新 session。
+initialize／dispose 可重複；dispose 解除靜態與動態按鈕事件並拒收舊結果，之後可重新初始化。
+不引入策略、subscribe、框架、建置工具或 ESM 遷移。
+
+## 驗證
+
+公開測試介面沿用任務指定的 SQL RPC、控制器／adapter、mock RPC e2e。
+先驗證 API 負加碼紅燈，再實作共用計價相容；SQL RPC 與控制器亦先缺少介面失敗，再完成實作。
+SQL 包含未授權／偽造 Email／未確認管理員、角色權限、扣到零與低於零、金額精度與上限、原因與歷史、代幣不變。
+既有 tokens suite 套用 0008，保留所有原行為測試，僅更新新增 base_credit 欄位的預期。
+控制器涵蓋重複提交、初始化／釋放、過期結果、寫入失敗及成功後重載失敗；e2e 涵蓋兩種瀏覽器的搜尋排序、確認取消、調額歷史、語言及登出。
+執行 npm test、SQL suites 與完整 npm run e2e，結果記於未納入 git 的結果檔。

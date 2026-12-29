@@ -204,6 +204,7 @@ npm run e2e
    6. `supabase/migrations/0005_translation_usage_kind.sql`（可重複執行；操作與檢查見[翻譯用量資料庫升級](#翻譯用量資料庫升級)）。
    7. `supabase/migrations/0006_community.sql`（只執行一次；中文步驟與驗證見[社群論壇資料庫升級](#社群論壇資料庫升級)）。
    8. `supabase/migrations/0007_community_list_after.sql`（整檔執行一次；新增列表改善句摘要，已套用 0006 者只執行此檔）。
+   9. `supabase/migrations/0008_admin_ai_credit.sql`（整檔執行一次；AI 額度管理，先核對基本額度設定，見下方管理員後台說明）。
 3. 把管理員 email 加入 `public.app_admins`（[管理員後台](#管理員後台)）。
 4. 在 Google Cloud 建立 OAuth client，並在 Supabase 開啟 Google 登入。
 5. 在 Supabase 的 URL Configuration 加入正式網址與 Preview 網址。
@@ -396,6 +397,17 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 
 ## 管理員後台
 
+後台新增「AI 額度管理」：按「載入使用者」查看每位使用者的 Email、已用、加碼總額與剩餘，可搜尋及排序。
+選擇使用者後可查看調整紀錄；輸入正負美元金額（非零、絕對值最多 100、最多 4 位小數）與必填原因（最多 200 字），確認後新增調整。
+扣額不得讓剩餘低於零；調整不改變代幣餘額。失敗或逾時請先重載餘額與紀錄，避免重複調額。
+
+**AI 額度管理升級：已套用 0001–0007 者只需整檔執行一次
+[0008_admin_ai_credit.sql](supabase/migrations/0008_admin_ai_credit.sql)，不要重跑舊 migration。**
+先核對 API 的 `AI_USER_CREDIT_USD`（預設 1）與該檔 `private.ai_base_credit()` 常數相同；若不是 1，先修改該常數再執行。
+部署新版 API 與後台；API 發現基本額度設定不一致時會拒絕服務，須同步更新 SQL 設定與環境變數並重新部署。
+之後以管理員確認加額、扣到零、低於零拒絕與歷史，再用使用者帳號確認餘額一致。
+設計、並行與部署限制見 [AI 額度管理計畫](docs/plans/2026-12-29-admin-ai-credit.md)。
+
 部署後開啟 **`/admin`**，用 Google 登入。主網站上沒有後台的連結。
 
 **新增管理員**：在 Supabase SQL Editor 執行，把 email 換成管理員登入 Google 用的帳號：
@@ -418,7 +430,8 @@ delete from public.app_admins where lower(email) = lower('admin@example.invalid'
 
 代幣表格另顯示每位使用者的 email、有效餘額、連續天數及最後打卡日（成功 AI 分析打卡的日期）。有效餘額包含尚未寫入的漏簽扣點；沒有打卡紀錄的人也會列出，最後打卡日顯示「—」。此表只依使用者篩選，不受用量的期間與用途篩選影響。
 
-**使用紀錄、額度與代幣只能查看，不能修改**。意見回饋區塊另提供分類、備註與建立 issue，操作方式見[下一節](#意見回饋與-github-issue)。這些功能都使用相同的資料庫管理員判斷；非管理員無法查看後台資料。
+**使用紀錄與既有代幣流水只能查看，不能修改**。AI 額度透過上述專用調整入口新增紀錄。
+意見回饋區塊另提供分類、備註與建立 issue，操作方式見[下一節](#意見回饋與-github-issue)。這些功能都使用相同的資料庫管理員判斷；非管理員無法查看後台資料。
 
 ## 意見回饋與 GitHub issue
 

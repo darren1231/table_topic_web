@@ -85,7 +85,7 @@ test('transcribe adds bonus credit before quota checks and retains it after acco
   const result = await response.json();
   assert.equal(result.balance.credit, 2); assert.equal(result.balance.spent, 2);
   assert.equal(result.balance.exhausted, true);
-  for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) {
+  for (const bonus_credit of [null, '-1.01', 'NaN', 'Infinity']) {
     const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit }] });
     assert.equal((await bad.run()).status, 503); assert.equal(aiCalls(bad).length, 0);
   }

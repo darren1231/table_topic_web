@@ -37,7 +37,14 @@ function calculateTranscriptionCost(raw, prices) {
 }
 
 function getAiCreditBalance(row, baseCredit) {
-  const bonus = nonNegativeNumber(row?.bonus_credit, { allowString: true });
+  const raw = row?.bonus_credit;
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
+    throw new TypeError('Invalid bonus credit');
+  }
+  const bonus = Number(raw);
+  if (row.base_credit !== undefined && nonNegativeNumber(row.base_credit, { allowString: true }) !== baseCredit) {
+    throw new TypeError('Credit configuration mismatch');
+  }
   return getCreditBalance(row?.spent, nonNegativeNumber(baseCredit) + bonus);
 }
 
