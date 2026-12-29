@@ -76,11 +76,11 @@ begin
   end if;
   -- Serialize adjustments with existing token exchanges/check-ins for this user.
   perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
-  select private.ai_base_credit()
+  v_remaining := private.ai_base_credit()
     + (select coalesce(sum((l.detail ->> 'credit_usd')::numeric), 0) from public.token_ledger l
       where l.user_id = p_user_id and l.kind in ('exchange', 'admin_credit'))
     - (select coalesce(sum(u.estimated_cost), 0) from public.ai_usage u where u.user_id = p_user_id)
-    + p_credit_usd into v_remaining;
+    + p_credit_usd;
   if v_remaining < 0 then raise exception 'insufficient_ai_credit' using errcode = '22023'; end if;
   insert into public.token_ledger(user_id, day, kind, amount, detail)
     values (p_user_id, private.token_today(), 'admin_credit', 0,
