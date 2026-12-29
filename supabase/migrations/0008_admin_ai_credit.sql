@@ -1,5 +1,5 @@
 -- 執行步驟：確認正式庫已依序套用 0001–0007；在 Supabase SQL Editor 貼上整檔，執行一次。
--- 基本額度預設 1 美元；若 AI_USER_CREDIT_USD 不為 1，部署前修改下方 private.ai_base_credit 的值為相同值。
+-- 預設額度唯一來源為 private.ai_base_credit()；要調整全體預設額度須新增 migration 修改此函式。
 -- 完成後以管理員測試加額、扣額、紀錄；一般使用者確認餘額。不可只執行部分段落。
 begin;
 alter table public.token_ledger drop constraint token_ledger_kind_check;

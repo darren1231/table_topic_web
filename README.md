@@ -204,7 +204,7 @@ npm run e2e
    6. `supabase/migrations/0005_translation_usage_kind.sql`（可重複執行；操作與檢查見[翻譯用量資料庫升級](#翻譯用量資料庫升級)）。
    7. `supabase/migrations/0006_community.sql`（只執行一次；中文步驟與驗證見[社群論壇資料庫升級](#社群論壇資料庫升級)）。
    8. `supabase/migrations/0007_community_list_after.sql`（整檔執行一次；新增列表改善句摘要，已套用 0006 者只執行此檔）。
-   9. `supabase/migrations/0008_admin_ai_credit.sql`（整檔執行一次；AI 額度管理，先核對基本額度設定，見下方管理員後台說明）。
+   9. `supabase/migrations/0008_admin_ai_credit.sql`（整檔執行一次；AI 額度管理與全體預設額度來源，見下方管理員後台說明）。
 3. 把管理員 email 加入 `public.app_admins`（[管理員後台](#管理員後台)）。
 4. 在 Google Cloud 建立 OAuth client，並在 Supabase 開啟 Google 登入。
 5. 在 Supabase 的 URL Configuration 加入正式網址與 Preview 網址。
@@ -232,7 +232,6 @@ npm run e2e
 | `AI_TRANSCRIBE_USD_PER_MINUTE` | 選填 | `0.0045`，語音轉文字每分鐘的美元單價 |
 | `AI_TRANSCRIBE_INPUT_USD_PER_MTOK` | 選填 | 無預設值。語音服務改以 token 計費時才需要 |
 | `AI_TRANSCRIBE_OUTPUT_USD_PER_MTOK` | 選填 | 無預設值。語音服務改以 token 計費時才需要 |
-| `AI_USER_CREDIT_USD` | 選填 | `1`，每位使用者的累計額度（美元） |
 | `SUPABASE_URL` | 選填 | 預設與 `public/supabase-config.js` 相同 |
 | `SUPABASE_PUBLISHABLE_KEY` | 選填 | 預設與 `public/supabase-config.js` 相同 |
 
@@ -403,8 +402,10 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 
 **AI 額度管理升級：已套用 0001–0007 者只需整檔執行一次
 [0008_admin_ai_credit.sql](supabase/migrations/0008_admin_ai_credit.sql)，不要重跑舊 migration。**
-先核對 API 的 `AI_USER_CREDIT_USD`（預設 1）與該檔 `private.ai_base_credit()` 常數相同；若不是 1，先修改該常數再執行。
-部署新版 API 與後台；API 發現基本額度設定不一致時會拒絕服務，須同步更新 SQL 設定與環境變數並重新部署。
+全體預設額度唯一來源為資料庫 `private.ai_base_credit()`（目前 1 美元），API 使用 RPC 回傳的 `base_credit`，不需設定 Vercel 額度變數。
+若要調整全體預設額度，須新增 migration 修改此函式；管理員調整單一使用者則使用後台調額入口。
+0008 可在合併前或後執行；但合併前不要將使用者淨加碼扣成負數，因為舊 API 不接受負加碼。
+新版 API 相容尚未套用 0008 的舊 RPC：只有缺少 `base_credit` 時才暫用程式內過渡常數 1；欄位存在但無效仍回 503。
 之後以管理員確認加額、扣到零、低於零拒絕與歷史，再用使用者帳號確認餘額一致。
 設計、並行與部署限制見 [AI 額度管理計畫](docs/plans/2026-12-29-admin-ai-credit.md)。
 

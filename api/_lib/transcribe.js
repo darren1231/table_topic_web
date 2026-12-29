@@ -35,7 +35,7 @@ async function handleTranscribe({ request, env, fetch, logger = console }) {
     const response = await rpc('get_my_ai_balance');
     const data = await response.json();
     if (!Array.isArray(data) || data.length !== 1) throw new Error('Invalid balance response');
-    return getAiCreditBalance(data[0], config.credit);
+    return getAiCreditBalance(data[0]);
   });
 
   let balance;

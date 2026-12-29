@@ -38,7 +38,6 @@ function readConfig(env = {}, supabaseDefaults = {}) {
         usdPerMinute,
         available: usdPerMinute !== null,
       },
-      credit: numberSetting('AI_USER_CREDIT_USD', 1),
       supabase: {
         url: requiredString(env.SUPABASE_URL ?? supabaseDefaults.url),
         publishableKey: requiredString(env.SUPABASE_PUBLISHABLE_KEY ?? supabaseDefaults.anonKey),
@@ -54,7 +53,6 @@ function readBalanceConfig(env = {}, defaults = {}) {
   try {
     return {
       signingSecret: signingSecret(env.USAGE_SIGNING_SECRET),
-      credit: env.AI_USER_CREDIT_USD === undefined ? 1 : nonNegativeNumber(env.AI_USER_CREDIT_USD, { allowString: true }),
       supabase: { url: requiredString(env.SUPABASE_URL ?? defaults.url), publishableKey: requiredString(env.SUPABASE_PUBLISHABLE_KEY ?? defaults.anonKey) },
     };
   } catch { throw new ConfigurationError(); }
