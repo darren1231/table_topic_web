@@ -11,7 +11,8 @@
 
   function createTranslateController({ document, translate, addReviewCard, restoreReviewCard,
     t, getLocale, getOwner, onSignIn, onCreditExhausted, storage, makeId, now = () => new Date().toISOString(),
-    authEvents }) {
+    authEvents, playTexts, stopAll, copyText,
+    setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout }) {
     const elements = {
       input: document.getElementById('translateText'),
       target: document.getElementById('translateTarget'),
@@ -26,6 +27,16 @@
     let errorKey = '', showSignIn = false, showCredits = false, initialized = false;
     const saveStates = new Map(), saving = new Set(), handlers = [];
 
+    let playing = null, playbackRevision = 0;
+    const copyStates = new Map(), copyTimers = new Map(), copying = new Set();
+    function stopPlayback() {
+      playbackRevision++;
+      if (playing) { playing = null; stopAll?.(); }
+    }
+    function clearActions() {
+      stopPlayback();
+      copyTimers.forEach(clearTimeout); copyTimers.clear(); copyStates.clear(); copying.clear();
+    }
     function listen(element, event, handler) {
       element.addEventListener(event, handler);
       handlers.push(() => element.removeEventListener(event, handler));
@@ -64,6 +75,10 @@
           <h2>${escapeHtml(t(`translation.style.${style}`))}</h2>
           <p class="translation-result-text">${escapeHtml(variant.text)}</p>
           <p class="translation-result-note">${escapeHtml(variant.note)}</p>
+          <button type="button" data-listen-style="${style}">
+            ${escapeHtml(t(playing === style ? 'translation.stop' : 'translation.listen'))}</button>
+          <button type="button" data-copy-style="${style}">${escapeHtml(t('translation.copy'))}</button>
+          <p role="status">${escapeHtml(copyStates.has(style) ? t(copyStates.get(style)) : '')}</p>
           ${button}${status}
         </article>`;
       }).join('');
@@ -81,6 +96,7 @@
     }
 
     function invalidate() {
+      clearActions();
       revision++;
       phase = 'idle';
       result = null;
@@ -109,6 +125,7 @@
         phase = 'error'; errorKey = 'translation.error.signIn'; showSignIn = true;
         render(); return;
       }
+      clearActions();
       const requestRevision = ++revision;
       const explanationLocale = getLocale();
       phase = 'loading'; result = null; errorKey = ''; showSignIn = false; showCredits = false;
@@ -177,8 +194,57 @@
       }
     }
 
+    function listenTo(style) {
+      const variant = result?.owner === getOwner() && result.variants.find(item => item.style === style);
+      if (!variant) return;
+      if (playing === style) { stopPlayback(); renderResults(); return; }
+      stopPlayback();
+      const generation = ++playbackRevision;
+      playing = style;
+      const started = playTexts?.([variant.text], { language: result.targetLanguage, onEnd: () => {
+        if (generation !== playbackRevision) return;
+        playing = null; renderResults();
+      } });
+      if (!started) playing = null;
+      renderResults();
+    }
+    async function copy(style) {
+      const variant = result?.owner === getOwner() && result.variants.find(item => item.style === style);
+      if (!variant) return;
+      if (copying.has(style)) return;
+      copying.add(style);
+      const generation = revision;
+      clearTimeout(copyTimers.get(style)); copyTimers.delete(style);
+      try {
+        if (copyText) await copyText(variant.text);
+        else {
+          const field = document.createElement('textarea'), focused = document.activeElement;
+          field.value = variant.text;
+          field.readOnly = true;
+          field.style.position = 'fixed'; field.style.opacity = '0';
+          document.body.append(field);
+          try {
+            field.select();
+            if (!document.execCommand('copy')) throw new Error('copy unavailable');
+          } finally { field.remove(); focused?.focus?.(); }
+        }
+        if (generation !== revision || !initialized || result?.owner !== getOwner()) return;
+        copyStates.set(style, 'translation.copied');
+        copyTimers.set(style, setTimeout(() => {
+          copyTimers.delete(style); copyStates.delete(style); renderResults();
+        }, 2000));
+      } catch {
+        if (generation !== revision || !initialized || result?.owner !== getOwner()) return;
+        copyStates.set(style, 'translation.copyError');
+      } finally {
+        if (generation === revision) copying.delete(style);
+      }
+      renderResults();
+    }
     function handleResultsClick(event) {
-      const target = event.target?.closest?.('[data-add-style], [data-restore-id]') || event.target;
+      const target = event.target?.closest?.('[data-add-style], [data-restore-id], [data-listen-style], [data-copy-style]') || event.target;
+      if (target?.dataset?.listenStyle) { listenTo(target.dataset.listenStyle); return; }
+      if (target?.dataset?.copyStyle) { void copy(target.dataset.copyStyle); return; }
       const style = target?.dataset?.addStyle || target?.dataset?.saveStyle;
       if (target?.dataset?.restoreId) void restore(style, target.dataset.restoreId);
       else if (style) void save(style);
@@ -212,6 +278,7 @@
       getState() { return { phase, revision, hasResult: Boolean(result), saving: [...saving] }; },
       dispose() {
         if (!initialized) return;
+        clearActions();
         revision++;
         handlers.splice(0).forEach(remove => remove());
         initialized = false;
