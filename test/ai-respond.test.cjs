@@ -63,6 +63,25 @@ function fixture(options = {}) {
 const aiCalls = f => f.calls.filter(call => call.url === 'https://api.openai.com/v1/responses');
 const records = f => f.calls.filter(call => call.url.endsWith('/rpc/record_ai_usage'));
 
+test('respond uses database base credit with deductions before and after accounting', async () => {
+  const f = fixture({ balanceBody: [{ spent: '0.25', bonus_credit: '-0.5', base_credit: '2' }] });
+  const response = await f.run();
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.balance.credit, 1.5);
+  assert.equal(result.balance.spent, 1.05);
+  assert.equal(aiCalls(f).length, 1);
+  assert.equal(records(f).length, 1);
+  for (const base_credit of ['-1', 'NaN', null, 'invalid', 'Infinity']) {
+    const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit: '0', base_credit }] });
+    const rejected = await bad.run();
+    assert.equal(rejected.status, 503);
+    assert.deepEqual(await rejected.json(), { error: 'balance_unavailable' });
+    assert.equal(aiCalls(bad).length, 0);
+    assert.equal(records(bad).length, 0);
+  }
+});
+
 test('respond adds bonus credit before quota checks and retains it after accounting', async () => {
   const f = fixture({ spent: '1', bonus: '0.8' });
   const response = await f.run();
@@ -71,7 +90,7 @@ test('respond adds bonus credit before quota checks and retains it after account
   assert.equal(result.balance.credit, 1.8);
   assert.equal(result.balance.spent, 1.8);
   assert.equal(result.balance.exhausted, true);
-  for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) {
+  for (const bonus_credit of [null, '-1.01', 'NaN', 'Infinity']) {
     const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit }] });
     assert.equal((await bad.run()).status, 503); assert.equal(aiCalls(bad).length, 0);
   }
@@ -219,8 +238,8 @@ test('respond authenticates via the balance RPC and rejects auth errors without 
 
 test('respond refuses exhausted and zero credit without calling OpenAI or recording usage', async () => {
   for (const [spent, credit] of [['1', '1'], ['1.1', '1'], ['0', '0']]) {
-    const f = fixture({ spent });
-    const response = await f.run(request(), { AI_USER_CREDIT_USD: credit });
+    const f = fixture({ balanceBody: [{ spent, bonus_credit: '0', base_credit: credit }] });
+    const response = await f.run(request());
     assert.equal(response.status, 402);
     assert.deepEqual(await response.json(), { error: 'credit_exhausted' });
     assert.equal(f.calls.length, 1);
@@ -231,8 +250,7 @@ test('respond refuses exhausted and zero credit without calling OpenAI or record
 
 test('respond preserves exhausted-credit precedence over invalid input', async () => {
   const f = fixture({ spent: '1' });
-  const response = await f.run(request({ kind: 'analysis', instructions: null, input: 42 }),
-    { AI_USER_CREDIT_USD: '1' });
+  const response = await f.run(request({ kind: 'analysis', instructions: null, input: 42 }));
   assert.equal(response.status, 402);
   assert.deepEqual(await response.json(), { error: 'credit_exhausted' });
   assert.equal(f.calls.length, 1);
@@ -260,7 +278,7 @@ test('respond fails closed for missing selected keys or invalid numeric configur
     { USAGE_SIGNING_SECRET: undefined }, { USAGE_SIGNING_SECRET: 'FAKE-short' },
     { CHATGPT_PREVIEW_KEY: undefined },
     { VERCEL_ENV: 'production', CHATGPT_PRODUCTION_KEY: undefined },
-    { AI_INPUT_USD_PER_MTOK: '-1' }, { AI_USER_CREDIT_USD: 'NaN' },
+    { AI_INPUT_USD_PER_MTOK: '-1' },
   ]) {
     const f = fixture();
     const response = await f.run(request(), overrides);
@@ -439,7 +457,7 @@ test('respond retains AI results when recording fails and logs only redacted dia
 test('respond sends numeric-only Server-Timing on success and all error paths', async () => {
   for (const [options, req, overrides] of [
     [{}, request(), {}], [{}, request({}, { headers: { Authorization: '' } }), {}],
-    [{}, request({}, { method: 'GET' }), {}], [{}, request(), { AI_USER_CREDIT_USD: '-1' }],
+    [{}, request({}, { method: 'GET' }), {}], [{}, request(), { AI_INPUT_USD_PER_MTOK: '-1' }],
     [{ balanceStatus: 401 }, request(), {}], [{ balanceStatus: 500 }, request(), {}],
     [{ spent: '1' }, request(), {}], [{}, request({ kind: 'invalid' }), {}],
     [{ openaiThrows: new Error('PRIVATE') }, request(), {}], [{ recordStatus: 500 }, request(), {}],

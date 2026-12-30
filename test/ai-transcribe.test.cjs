@@ -78,6 +78,25 @@ function fixture(options = {}) {
 const aiCalls = f => f.calls.filter(call => call.url === 'https://api.openai.com/v1/audio/transcriptions');
 const records = f => f.calls.filter(call => call.url.endsWith('/rpc/record_ai_usage'));
 
+test('transcribe uses database base credit with deductions before and after accounting', async () => {
+  const f = fixture({ balanceBody: [{ spent: '0.25', bonus_credit: '-0.5', base_credit: '2' }] });
+  const response = await f.run();
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.balance.credit, 1.5);
+  assert.equal(result.balance.spent, 1.25);
+  assert.equal(aiCalls(f).length, 1);
+  assert.equal(records(f).length, 1);
+  for (const base_credit of ['-1', 'NaN', null, 'invalid', 'Infinity']) {
+    const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit: '0', base_credit }] });
+    const rejected = await bad.run();
+    assert.equal(rejected.status, 503);
+    assert.deepEqual(await rejected.json(), { error: 'balance_unavailable' });
+    assert.equal(aiCalls(bad).length, 0);
+    assert.equal(records(bad).length, 0);
+  }
+});
+
 test('transcribe adds bonus credit before quota checks and retains it after accounting', async () => {
   const f = fixture({ spent: '1', bonus: '1' });
   const response = await f.run();
@@ -85,7 +104,7 @@ test('transcribe adds bonus credit before quota checks and retains it after acco
   const result = await response.json();
   assert.equal(result.balance.credit, 2); assert.equal(result.balance.spent, 2);
   assert.equal(result.balance.exhausted, true);
-  for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) {
+  for (const bonus_credit of [null, '-1.01', 'NaN', 'Infinity']) {
     const bad = fixture({ balanceBody: [{ spent: '0', bonus_credit }] });
     assert.equal((await bad.run()).status, 503); assert.equal(aiCalls(bad).length, 0);
   }
@@ -150,8 +169,8 @@ test('transcribe authenticates via the balance RPC and rejects auth errors witho
 
 test('transcribe refuses exhausted credit before validating input and never calls OpenAI', async () => {
   for (const [spent, credit] of [['1', '1'], ['2', '1'], ['0', '0']]) {
-    const f = fixture({ spent });
-    const response = await f.run(request({}, { rawBody: 'invalid multipart' }), { AI_USER_CREDIT_USD: credit });
+    const f = fixture({ balanceBody: [{ spent, bonus_credit: '0', base_credit: credit }] });
+    const response = await f.run(request({}, { rawBody: 'invalid multipart' }));
     assert.equal(response.status, 402);
     assert.deepEqual(await response.json(), { error: 'credit_exhausted' });
     assert.equal(f.calls.length, 1);
@@ -417,7 +436,7 @@ test('transcribe keeps paid results if accounting fails and logs no keys or upst
 test('transcribe sends numeric-only Server-Timing on success and all error paths', async () => {
   for (const [options, req, overrides] of [
     [{}, request(), {}], [{}, request({}, { headers: { Authorization: '' } }), {}],
-    [{}, request({}, { method: 'GET' }), {}], [{}, request(), { AI_USER_CREDIT_USD: '-1' }],
+    [{}, request({}, { method: 'GET' }), {}], [{}, request(), { AI_INPUT_USD_PER_MTOK: '-1' }],
     [{ balanceStatus: 401 }, request(), {}], [{ balanceStatus: 500 }, request(), {}],
     [{ spent: '1' }, request(), {}], [{}, request({ kind: 'invalid' }), {}],
     [{ openaiThrows: new Error('PRIVATE') }, request(), {}], [{ recordStatus: 500 }, request(), {}],

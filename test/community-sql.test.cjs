@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { createDatabase, initializeUsageDatabase } = require('./helpers/database.cjs');
+const { withLedgerFixtureWrites } = require('./helpers/ledger-fixtures.cjs');
 const users = { member: '00000000-0000-0000-0000-000000000001', other: '00000000-0000-0000-0000-000000000002',
   admin: '00000000-0000-0000-0000-000000000003', unconfirmed: '00000000-0000-0000-0000-000000000004' };
 const content = { title: 'Title', before: 'Before', after: 'After', language: 'en-US', tags: [],
@@ -24,7 +25,7 @@ describe('community SQL authorization and reward transactions', { concurrency: f
   before(async () => {
     db = createDatabase(); await initializeUsageDatabase(db, users);
     for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0004_user_feedback.sql',
-      '0005_translation_usage_kind.sql', '0006_community.sql', '0007_community_list_after.sql']) {
+      '0005_translation_usage_kind.sql', '0006_community.sql', '0007_community_list_after.sql', '0008_admin_ai_credit.sql']) {
       if (name === '0007_community_list_after.sql') listContract = await listPermissions();
       await db.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
@@ -150,7 +151,7 @@ describe('community SQL authorization and reward transactions', { concurrency: f
   });
   test('share tokens fund makeup, incur missed-day penalties, and never count as check-ins', async () => {
     await db.exec('reset role');
-    await db.query('delete from public.token_ledger where user_id=$1', [users.member]);
+    await withLedgerFixtureWrites(db, () => db.query('delete from public.token_ledger where user_id=$1', [users.member]));
     await db.query(`insert into public.token_ledger(user_id,day,kind,amount,streak)
       values ($1,'2098-12-31','check_in',200,1)`, [users.member]);
     await caller();

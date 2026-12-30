@@ -11,6 +11,7 @@ require('./signing.test.cjs');
 require('./signed-usage.test.cjs');
 require('./translation-usage.test.cjs');
 require('./tokens.test.cjs');
+require('./ledger-append-only.test.cjs');
 require('./feedback.test.cjs');
 require('./feedback-ui.test.cjs');
 require('./token-endpoints.test.cjs');

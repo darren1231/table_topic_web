@@ -1,5 +1,8 @@
 const { nonNegativeNumber } = require('./numbers.js');
 
+// Transitional fallback only for legacy RPCs before migration 0008 adds base_credit.
+const DEFAULT_BASE_CREDIT_USD = 1;
+
 function calculateCost({ inputTokens, outputTokens }, { inputRate, outputRate }) {
   for (const count of [inputTokens, outputTokens]) {
     if (!Number.isSafeInteger(count) || count < 0) throw new TypeError('Invalid token count');
@@ -36,9 +39,15 @@ function calculateTranscriptionCost(raw, prices) {
   return { usage, cost, inputRate: prices.inputRate, outputRate: prices.outputRate };
 }
 
-function getAiCreditBalance(row, baseCredit) {
-  const bonus = nonNegativeNumber(row?.bonus_credit, { allowString: true });
-  return getCreditBalance(row?.spent, nonNegativeNumber(baseCredit) + bonus);
+function getAiCreditBalance(row) {
+  const raw = row?.bonus_credit;
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
+    throw new TypeError('Invalid bonus credit');
+  }
+  const bonus = Number(raw);
+  const baseCredit = Object.hasOwn(row, 'base_credit')
+    ? nonNegativeNumber(row.base_credit, { allowString: true }) : DEFAULT_BASE_CREDIT_USD;
+  return getCreditBalance(row.spent, baseCredit + bonus);
 }
 
 module.exports = { calculateCost, getCreditBalance, calculateTranscriptionCost, getAiCreditBalance };

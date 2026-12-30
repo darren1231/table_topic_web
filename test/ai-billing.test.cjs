@@ -3,15 +3,27 @@ const { test } = require('node:test');
 
 test('AI credit includes the database bonus and rejects malformed or overflowing totals', () => {
   const { getAiCreditBalance } = require('../api/_lib/billing.js');
-  assert.deepEqual(getAiCreditBalance({ spent: '1', bonus_credit: '0.03' }, 1), {
+  assert.deepEqual(getAiCreditBalance({ spent: '1', bonus_credit: '0.03' }), {
     spent: 1, credit: 1.03, balance: 0.030000000000000027, exhausted: false,
   });
-  for (const bonus_credit of [undefined, null, '-1', 'NaN', 'Infinity']) assert.throws(() => getAiCreditBalance({ spent: '0', bonus_credit }, 1));
-  assert.throws(() => getAiCreditBalance({ spent: '0', bonus_credit: 1e308 }, 1e308));
+  for (const bonus_credit of [undefined, null, '-1.01', 'NaN', 'Infinity']) assert.throws(() => getAiCreditBalance({ spent: '0', bonus_credit }));
+  assert.throws(() => getAiCreditBalance({ spent: '0', bonus_credit: 1e308, base_credit: 1e308 }));
 });
 const calculateCost = (...args) => require('../api/_lib/billing.js').calculateCost(...args);
 const getCreditBalance = (...args) => require('../api/_lib/billing.js').getCreditBalance(...args);
 const calculateTranscriptionCost = (...args) => require('../api/_lib/billing.js').calculateTranscriptionCost(...args);
+
+test('base credit uses finite database numbers and falls back only for an absent field', () => {
+  const { getAiCreditBalance } = require('../api/_lib/billing.js');
+  for (const base_credit of [2, '2']) {
+    assert.deepEqual(getAiCreditBalance({ spent: '0.25', bonus_credit: '-0.5', base_credit }), {
+      spent: 0.25, credit: 1.5, balance: 1.25, exhausted: false,
+    });
+  }
+  assert.equal(getAiCreditBalance({ spent: '0', bonus_credit: '0', base_credit: 0 }).credit, 0);
+  assert.equal(getAiCreditBalance({ spent: '0', bonus_credit: '0' }).credit, 1);
+  assert.throws(() => getAiCreditBalance({ spent: '0', bonus_credit: '0', base_credit: undefined }));
+});
 
 test('transcription duration billing accepts fractional seconds and uses per-minute pricing', () => {
   for (const usage of [{ type: 'duration', seconds: 90 }, { seconds: 90 }, { type: 'tokens', seconds: 90 }]) {

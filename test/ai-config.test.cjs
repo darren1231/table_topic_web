@@ -30,7 +30,6 @@ test('config provides specified defaults and accepts independent Supabase overri
     apiKey: 'preview-placeholder',
     text: { model: 'gpt-5.6-luna', inputRate: 0.2, outputRate: 1.2 },
     transcription: { model: 'gpt-transcribe', inputRate: null, outputRate: null, usdPerMinute: 0.0045, available: true },
-    credit: 1,
     supabase: { url: defaults.url, publishableKey: defaults.anonKey },
   });
   assert.deepEqual(readConfig({ ...env, SUPABASE_URL: 'https://override.example.invalid' }, defaults).supabase, {
@@ -41,15 +40,14 @@ test('config provides specified defaults and accepts independent Supabase overri
   });
 });
 
-test('config uses explicit models, rates and zero credit without replacing zero with defaults', () => {
+test('config uses explicit models and zero rates without replacing zero with defaults', () => {
   const config = readConfig({
     ...env, AI_MODEL: 'text-test-model', AI_TRANSCRIBE_MODEL: 'audio-test-model',
-    AI_INPUT_USD_PER_MTOK: '0', AI_OUTPUT_USD_PER_MTOK: ' 2.5 ', AI_USER_CREDIT_USD: '0',
+    AI_INPUT_USD_PER_MTOK: '0', AI_OUTPUT_USD_PER_MTOK: ' 2.5 ',
     AI_TRANSCRIBE_INPUT_USD_PER_MTOK: '0', AI_TRANSCRIBE_OUTPUT_USD_PER_MTOK: '1e-2',
   }, defaults);
   assert.deepEqual(config.text, { model: 'text-test-model', inputRate: 0, outputRate: 2.5 });
   assert.deepEqual(config.transcription, { model: 'audio-test-model', inputRate: 0, outputRate: 0.01, usdPerMinute: 0.0045, available: true });
-  assert.equal(config.credit, 0);
 });
 
 test('transcription is available with the per-minute default even without token prices', () => {
@@ -69,7 +67,7 @@ test('transcription per-minute price supports an override and explicit zero', ()
 
 test('every numeric environment setting rejects invalid values with a safe configuration error', () => {
   const names = [
-    'AI_INPUT_USD_PER_MTOK', 'AI_OUTPUT_USD_PER_MTOK', 'AI_USER_CREDIT_USD',
+    'AI_INPUT_USD_PER_MTOK', 'AI_OUTPUT_USD_PER_MTOK',
     'AI_TRANSCRIBE_INPUT_USD_PER_MTOK', 'AI_TRANSCRIBE_OUTPUT_USD_PER_MTOK',
     'AI_TRANSCRIBE_USD_PER_MINUTE',
   ];

@@ -3,6 +3,7 @@ const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { before, after, beforeEach, describe, test } = require('node:test');
 const { createDatabase, initializeUsageDatabase } = require('./helpers/database.cjs');
+const { withLedgerFixtureWrites } = require('./helpers/ledger-fixtures.cjs');
 const { fakeSigningSecret, fakeUserId } = require('./helpers/signing.cjs');
 const { signUsage, signExchange, exchangePayload } = require('../api/_lib/signing.js');
 const other = '00000000-0000-0000-0000-000000000002';
@@ -54,7 +55,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
   before(async () => {
     database = createDatabase();
     await initializeUsageDatabase(database, { member: fakeUserId, other });
-    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql']) {
+    for (const name of ['0002_fix_admin_email_type.sql', '0003_signed_usage_and_tokens.sql', '0008_admin_ai_credit.sql']) {
       await database.exec(await readFile(path.join(__dirname, '../supabase/migrations', name), 'utf8'));
     }
     productionClock = (await database.query("select pg_get_functiondef('private.token_today()'::regprocedure) as definition")).rows[0].definition;
@@ -62,7 +63,8 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
   after(async () => { await database?.close(); });
   beforeEach(async () => {
     await owner();
-    await database.exec('truncate public.ai_usage, public.token_ledger, public.app_admins, private.signing_keys');
+    await withLedgerFixtureWrites(database, () =>
+      database.exec('truncate public.ai_usage, public.token_ledger, public.app_admins, private.signing_keys'));
     await database.query("insert into private.signing_keys values ('usage', $1)", [fakeSigningSecret]);
     await today('2026-11-12');
   });
@@ -104,7 +106,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
       [1, 200, [-50], 150, true], [3, 200, [-50, -50, -50], 50, false], [3, 70, [-50, -20, 0], 0, false],
     ]) {
       await owner();
-      await database.exec('truncate public.token_ledger, public.ai_usage');
+      await withLedgerFixtureWrites(database, () => database.exec('truncate public.token_ledger, public.ai_usage'));
       await database.query("insert into public.token_ledger (user_id, day, kind, amount, streak) values ($1, '2026-11-01', 'check_in', $2, 1)", [fakeUserId, startingBalance]);
       await today(`2026-11-0${2 + gap}`);
       const before = await ledger();
@@ -290,7 +292,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
     const result = await exchange(args);
     assert.equal(result.creditAdded, 0.03);
     assert.equal(result.status.balance, 1000);
-    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0.030' }]);
+    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0.030', base_credit: '1' }]);
     const event = (await ledger()).find(row => row.kind === 'exchange');
     assert.equal(event.amount, -2000);
     assert.equal(event.detail.rate_usd, 0.015);
@@ -358,7 +360,7 @@ describe('token ledger and automatic check-in', { concurrency: false }, () => {
     await assert.rejects(exchange(signExchange(other, 1, 0.01, fakeSigningSecret, { nonce: args.p_nonce }), other), { code: '22023' });
     assert.deepEqual(await ledger(), after);
     await caller(other);
-    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0' }]);
+    assert.deepEqual((await database.query('select * from public.get_my_ai_balance()')).rows, [{ spent: '0', bonus_credit: '0', base_credit: '1' }]);
   });
 
   test('exchange validates units and rates, fails closed without a secret, and uses effective token balance', async () => {

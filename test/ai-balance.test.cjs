@@ -8,19 +8,20 @@ const handle = args => require('../api/_lib/balance.js').handleBalance(args);
 test('balance includes bonus credit and rejects invalid bonus totals', async () => {
   const { response } = await run({ spent: '1', bonus: '0.5' });
   assert.deepEqual(await response.json(), { spent: 1, credit: 1.5, balance: 0.5, exhausted: false });
-  for (const bonus_credit of [null, '-1', 'NaN', 'Infinity']) assert.equal((await run({ balanceBody: [{ spent: '0', bonus_credit }] })).response.status, 503);
+  for (const bonus_credit of [null, '-1.01', 'NaN', 'Infinity']) assert.equal((await run({ balanceBody: [{ spent: '0', bonus_credit }] })).response.status, 503);
 });
 
-async function run({ method = 'GET', auth = 'Bearer user-placeholder', spent = '0.25', bonus = '0', balanceStatus = 200, balanceBody, credit, fail = false, signingSecret = fakeSigningSecret } = {}) {
+async function run({ method = 'GET', auth = 'Bearer user-placeholder', spent = '0.25', bonus = '0', balanceStatus = 200,
+  balanceBody, credit, fail = false, signingSecret = fakeSigningSecret } = {}) {
   const calls = [];
   const response = await handle({
     request: new Request('https://app.example.invalid/api/ai/balance', { method, headers: { Authorization: auth } }),
-    env: { ...env, USAGE_SIGNING_SECRET: signingSecret, ...(credit === undefined ? {} : { AI_USER_CREDIT_USD: credit }) },
+    env: { ...env, USAGE_SIGNING_SECRET: signingSecret },
     fetch: async (url, init) => {
       calls.push({ url, init });
       if (fail) throw new Error('PRIVATE_NETWORK_BODY');
       assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/get_my_ai_balance`);
-      return Response.json(balanceBody ?? [{ spent, bonus_credit: bonus }], { status: balanceStatus });
+      return Response.json(balanceBody ?? [{ spent, bonus_credit: bonus, ...(credit === undefined ? {} : { base_credit: credit }) }], { status: balanceStatus });
     },
   });
   return { response, calls };
@@ -92,5 +93,27 @@ test('balance sends only numeric balance and total Server-Timing for all respons
     { balanceStatus: 500 }, { fail: true }, { credit: '-1' }]) {
     const { response } = await run(options);
     assertTiming(response, ['balance', 'total']);
+  }
+});
+
+test('balance uses the database base credit and accepts signed bonus', async () => {
+  const deducted = await run({ spent: '0.2', bonus: '-0.5' });
+  assert.deepEqual(await deducted.response.json(), { spent: 0.2, credit: 0.5, balance: 0.3, exhausted: false });
+  const databaseCredit = await run({ balanceBody: [{ spent: '0.25', bonus_credit: '-0.5', base_credit: '2' }] });
+  assert.equal(databaseCredit.response.status, 200);
+  assert.deepEqual(await databaseCredit.response.json(), { spent: 0.25, credit: 1.5, balance: 1.25, exhausted: false });
+});
+
+test('balance falls back to one only when the legacy RPC omits base_credit', async () => {
+  const result = await run({ balanceBody: [{ spent: '0.25', bonus_credit: '0' }] });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(await result.response.json(), { spent: 0.25, credit: 1, balance: 0.75, exhausted: false });
+});
+
+test('balance rejects present malformed database base credit with a fixed 503 error', async () => {
+  for (const base_credit of ['-1', 'NaN', null, 'not-a-number', 'Infinity', '-Infinity', '', ' ', true, {}, []]) {
+    const result = await run({ balanceBody: [{ spent: '0', bonus_credit: '0', base_credit }] });
+    assert.equal(result.response.status, 503);
+    assert.deepEqual(await result.response.json(), { error: 'balance_unavailable' });
   }
 });
