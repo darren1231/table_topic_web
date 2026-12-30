@@ -44,14 +44,16 @@ test('shared draft validation enforces Unicode bounds, label allowlist, declarat
   assert.equal(validateIssueDraft({ ...good, body: DISCLAIMER + '😀'.repeat(60000 - Array.from(DISCLAIMER).length) }, ''), null);
 });
 
-test('issue editor and generated template have translated messages in all four languages', () => {
-  const keys = ['publicWarning', 'titleLabel', 'bodyLabel', 'labelsLabel', 'close', 'confirm', 'creating', 'summaryHeading', 'sourceHeading',
-    'contextHeading', 'summaryPlaceholder', 'reference', 'privateDetails', 'view', 'userAgent', 'language', 'appVersion', 'submittedAt',
-    'alreadyCreated', 'openHint', 'invalidTitle', 'invalidBody', 'invalidLabels', 'missingDisclaimer', 'containsEmail', 'reservedMarker',
-    'notConfigured', 'pending', 'retry', 'signInRequired', 'failed', 'reused', 'created'];
-  const catalogs = ['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale => JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', `${locale}.json`), 'utf8')).messages);
-  for (const key of keys) for (let i = 0; i < catalogs.length; i++) {
-    assert.ok(catalogs[i][`feedbackIssue.${key}`]?.trim(), key);
+test('shared issue template keeps translations and the admin editor uses Chinese text', () => {
+  const shared = ['summaryHeading', 'sourceHeading', 'contextHeading', 'summaryPlaceholder', 'reference', 'privateDetails',
+    'view', 'userAgent', 'language', 'appVersion', 'submittedAt'];
+  const catalogs = ['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale =>
+    JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', `${locale}.json`), 'utf8')).messages);
+  for (const key of shared) for (const catalog of catalogs) assert.ok(catalog[`feedbackIssue.${key}`]?.trim(), key);
+  const text = require('../public/admin/text.js');
+  for (const key of ['publicWarning', 'titleLabel', 'bodyLabel', 'labelsLabel', 'close', 'confirm', 'creating',
+    'alreadyCreated', 'openHint', 'invalidTitle', 'invalidBody', 'invalidLabels', 'missingDisclaimer', 'containsEmail',
+    'reservedMarker', 'notConfigured', 'pending', 'retry', 'signInRequired', 'failed', 'reused', 'created']) {
+    assert.ok(text[`feedbackIssue.${key}`]?.trim(), key);
   }
-  for (const catalog of catalogs.slice(1)) assert.notDeepEqual(keys.map(key => catalog[`feedbackIssue.${key}`]), keys.map(key => catalogs[0][`feedbackIssue.${key}`]));
 });

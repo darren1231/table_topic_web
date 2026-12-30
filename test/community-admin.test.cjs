@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Element } = require('./helpers/frontend.cjs');
-const { createCommunityAdmin } = require('../public/community-admin.js');
+const { createCommunityAdmin } = require('../public/admin/community.js');
 test('admin reports load only on request, hide posts and ignore results after account reset or dispose', async () => {
   const nodes = new Map(), $ = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
   const rows = [{ id: 'r', post_id: 'p', reason: '<b>Reported</b>', title: 'Title', status: 'open' }];

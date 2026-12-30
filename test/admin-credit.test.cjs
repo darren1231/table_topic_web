@@ -1,8 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Element } = require('./helpers/frontend.cjs');
-const { createCreditAdapter } = require('../public/admin-credit-adapter.js');
-const { createCreditAdmin } = require('../public/admin-credit.js');
+const { createCreditAdapter } = require('../public/admin/credit.js');
+const { createCreditAdmin } = require('../public/admin/credit.js');
 const record = { user_id: 'member', email: '<img src=x>', spent: '0.2', bonus_credit: '0', base_credit: '1', remaining: '0.8' };
 function fixture(adapter = {}) {
   const nodes = new Map();

@@ -87,7 +87,7 @@
 | `public/speech-metrics.js` | 純函式統計四語贅字、計算字／詞每分鐘語速，並與最近十筆同語言練習比較。 |
 | `public/` | 網站本體，Vercel 只發布這個資料夾 |
 | `public/app.js` | 主程式 |
-| `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui`、`admin-feedback` 與前後端共用的 `feedback-issue-draft` |
+| `public/*.js` | 共用與介面模組：`practice-stats`、`practice-data`、`coach-parsing`、`builtin-coach`、`review-cards`、`html-utils`、`system-ai`、`token-ui`、`usage-stats`、`wake-lock`、`recording-session`、`speech-utils`、`coach-result-utils`；回饋功能使用 `feedback-ui` 與前後端共用的 `feedback-issue-draft` |
 | `public/recording-controller.js` | Owns recording lifecycle, browser recognition, and segmented transcription. |
 | `public/token-ui.js` | 代幣 API client 與面板控制器，封裝 owner 狀態、呈現與動作流程。 |
 | `public/system-ai-ui.js` | 管理系統 AI 的帳號身分、額度狀態、餘額刷新與畫面呈現。 |
@@ -103,7 +103,7 @@
 | `public/review-ui.js` | 管理每日新卡設定、共用計數、目前卡片朗讀與卡片庫的呈現、篩選、分頁、選取、編輯及複習操作 |
 | `public/community-domain.js` | 個資位置偵測、公開內容白名單、欄位驗證與收藏轉卡片的純邏輯 |
 | `public/community-adapter.js` | 社群 RPC／Auth 協定、摘要與全文驗證、公開錯誤映射，不操作 DOM |
-| `public/community-ui.js`、`public/community-admin.js` | 論壇與發布預覽、帳號切換及取消保護、按需載入檢舉與隱藏貼文 |
+| `public/community-ui.js` | 使用者論壇與發布預覽、帳號切換及取消保護 |
 | `public/practice-script-actions.js` | 為 `analyzeAnswer` 記錄 owner 與 generation；資料替換或帳號切換後丟棄過期結果。 |
 | `public/byok.js` | 只封裝啟用時的 BYOK 供應商請求、專案設定、計價與 API 轉錄；不選擇 provider，也不呼叫系統 AI。 |
 | `public/storage-recovery.js` | 偵測損壞的本機資料，保留原始內容並引導使用者恢復 |
@@ -115,7 +115,10 @@
 | `public/review-card-presentation.js` | 統一複習卡語言、來源與風格標示，並安全產生顯示內容 |
 | `public/cloud.js` | Google 登入與雲端同步 |
 | `public/i18n.js`、`public/locales/` | 多語系 |
-| `public/admin.html`、`public/admin.js` | 管理員後台 |
+| `public/admin/index.html`、`public/admin/shell.js` | 繁體中文後台外殼、Google 登入、直接管理員判定及 hash 導覽 |
+| `public/admin/text.js` | 全部後台顯示文字的繁體中文字串表 |
+| `public/admin/usage.js`、`tokens.js` | 按需載入 AI 用量與代幣；共用純邏輯仍使用根目錄 `usage-stats.js` |
+| `public/admin/feedback.js`、`credit.js`、`community.js` | 回饋、AI 額度及社群管理面板；額度 adapter 與控制器在同一檔案 |
 | `api/ai/` | 三個 Vercel Functions 入口 |
 | `api/tokens/` | 代幣狀態、補簽與兌換入口 |
 | `api/feedback/` | 管理員確認草稿後建立或連結 GitHub issue 的入口 |
@@ -411,7 +414,17 @@ SQL Editor 操作參考 [Supabase 官方資料庫文件](https://supabase.com/do
 之後以管理員確認加額、扣到零、低於零拒絕與歷史，再用使用者帳號確認餘額一致。
 設計、並行與部署限制見 [AI 額度管理計畫](docs/plans/2026-12-29-admin-ai-credit.md)。
 
+**後台重構部署順序：先在 Supabase SQL Editor 整檔執行
+[0009_admin_check.sql](supabase/migrations/0009_admin_check.sql) 一次，再合併並部署新版後台。**
+需先套用 0001–0008；0009 重用 `private.require_credit_admin()`，不改動既有各管理 RPC 的授權。
+若未執行 0009，新後台無法判定管理員。Vercel 不會自動執行 migration。
+
 部署後開啟 **`/admin`**，用 Google 登入。主網站上沒有後台的連結。
+首頁只有五張功能入口卡片，不載入業務資料；選擇功能才首次載入，功能失敗只影響自己的分頁。
+後台固定繁體中文，不提供語言選單，也不改動使用者的語言偏好。
+網址以 `/admin#usage`、`#tokens`、`#feedback`、`#credit`、`#community` 記錄功能，重新整理或書籤會回到同一分頁；「返回後台首頁」回到卡片。
+舊 `/admin.html` 暫時轉址到 `/admin`。本機需使用 `node scripts/serve-public.mjs` 驗證相同路徑。
+結構、公開面板介面、狀態與轉換見[後台面板計畫](docs/plans/2026-12-30-admin-panels.md)。
 
 **新增管理員**：在 Supabase SQL Editor 執行，把 email 換成管理員登入 Google 用的帳號：
 
@@ -572,7 +585,7 @@ SQL Editor 的擁有者查詢沒有一般使用者登入身分，不能直接用
 | 顯示「系統 AI 尚未就緒」 | Vercel 是否設定了目前環境（Preview 或 Production）的 OpenAI key |
 | AI 回應正常但沒有記帳／沒有打卡 | 檢查 Vercel 的 `USAGE_SIGNING_SECRET` 與資料庫 `private.signing_keys` 中 `name = 'usage'` 的密碼是否完全一致，並確認 `0003` 已執行；只有成功的系統 AI 分析會打卡 |
 | 後台一直顯示「沒有權限」 | email 是否在 `app_admins`；是否已執行 `0002` migration |
-| 新版後台顯示「載入失敗」，或回饋無法送出 | 是否已依序執行 `0001`–`0004`；只部署網站不會建立資料庫函式 |
+| 新版後台顯示「載入失敗」，或回饋無法送出 | 是否已依序執行 `0001`–`0009`；新版後台需先執行 0009，只部署網站不會建立資料庫函式 |
 | 建立 issue 顯示功能尚未設定 | 目前 Vercel 部署環境是否設定 `GITHUB_ISSUES_TOKEN`，並已重新部署；回饋與分類不需要這個 token |
 | 無法建立或連結 issue | token 是否到期、是否只授權目標 repo 且有 Issues: Read and write；`GITHUB_ISSUES_REPO` 是否為正確的 `owner/repo` |
 | 草稿被拒絕送出 | 標題限 1–200 字、內容限 1–60000 字；保留固定聲明、只使用提供的標籤，並移除回饋者 email 與自行加入的系統保留標記 |

@@ -1,8 +1,9 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./feedback-issue-draft.js'));
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../feedback-issue-draft.js'));
   else root.AdminFeedbackUI = factory(root.FeedbackIssueDraft);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (IssueDraft) {
-  function createFeedbackAdmin({ client, document, t, getLocale, onDenied, fetch = globalThis.fetch }) {
+  function createFeedbackAdmin({ client, document, t, getLocale = () => 'zh-TW', onDenied = () => {}, fetch = globalThis.fetch }) {
+    let active = false, loaded = false, loading = false, loadRevision = 0;
     const byId = id => document.getElementById(id);
     const priorities = { urgent: 'adminFeedback.urgent', normal: 'adminFeedback.normal', later: 'adminFeedback.later' };
     const types = { bug: 'feedback.bug', suggestion: 'feedback.suggestion', other: 'feedback.other' };
@@ -47,6 +48,7 @@
       buttons();
     }
     function render() {
+      releaseRows();
       filters();
       const status = byId('adminFeedbackStatus').value, type = byId('adminFeedbackType').value, priority = byId('adminFeedbackPriority').value;
       const filtered = records.filter(item => (status === 'all' || item.status === status) && (type === 'all' || item.type === type)
@@ -55,10 +57,10 @@
         const row = document.createElement('tr'), selected = cell(''), checkbox = document.createElement('input');
         checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label', `${t('adminFeedback.select')} #${item.id}`); selected.append(checkbox);
         checkbox.checked = selectedIds.has(String(item.id)); checkbox.disabled = busy;
-        checkbox.onchange = () => { if (checkbox.checked) selectedIds.add(String(item.id)); else selectedIds.delete(String(item.id)); buttons(); };
+        checkbox.onchange = () => { if (!active || !authorized) return; if (checkbox.checked) selectedIds.add(String(item.id)); else selectedIds.delete(String(item.id)); buttons(); };
         const summary = cell(''), button = document.createElement('button'); button.type = 'button'; button.className = 'text-button';
         button.textContent = Array.from(String(item.message ?? '')).slice(0, 40).join('');
-        button.onclick = () => { currentId = String(item.id); detail(); }; summary.append(button);
+        button.onclick = () => { if (!active || !authorized) return; currentId = String(item.id); detail(); }; summary.append(button);
         const date = new Date(item.created_at), dateText = Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale()) : '—';
         row.append(selected, cell(`#${item.id}`), cell(t(priorities[item.priority] || 'adminFeedback.unclassified')), cell(t(types[item.type] || 'feedback.other')),
           summary, cell(dateText), cell(String(item.email ?? '')), issueLink(item));
@@ -76,17 +78,24 @@
       node.textContent = ''; node.append(link); return node;
     }
     function setRecords(next) { records = next; authorized = true; selectedIds.clear(); noteId = null; render(); }
+    function releaseRows() {
+      for (const row of byId('adminFeedbackRows').children) {
+        const checkbox = row.children[0]?.children[0], button = row.children[4]?.children[0];
+        if (checkbox) checkbox.onchange = null; if (button) button.onclick = null;
+      }
+    }
     function clear() {
+      loadRevision++; loading = false; loaded = false;
       draftId = null; issueMessage = ''; issueBusy = false; labelNodes = []; byId('feedbackIssueDialog').close();
       byId('feedbackIssueTitleInput').value = ''; byId('feedbackIssueBodyInput').value = ''; byId('feedbackIssueLabels').replaceChildren();
       revision++; authorized = false; busy = false; records = []; selectedIds.clear(); currentId = null; noteId = null; messageKey = ''; render();
     }
     function labelText(value) {
       const typeKeys = { feedback: 'feedback.title', bug: 'feedback.bug', enhancement: 'feedback.suggestion', question: 'feedback.other' };
-      return typeKeys[value] ? t(typeKeys[value]) : `${t('adminFeedback.priority')}：${t(priorities[value.split(': ')[1]])}`;
+      return typeKeys[value] ? t(typeKeys[value]) : `${t('adminFeedback.priority')}${t('shell.colon')}${t(priorities[value.split(': ')[1]])}`;
     }
     function renderIssue() {
-      byId('feedbackIssueClose').textContent = '×'; byId('feedbackIssueClose').setAttribute('aria-label', t('feedbackIssue.close'));
+      byId('feedbackIssueClose').textContent = t('shell.closeSymbol'); byId('feedbackIssueClose').setAttribute('aria-label', t('feedbackIssue.close'));
       byId('feedbackIssueSubmit').textContent = t(issueBusy ? 'feedbackIssue.creating' : 'feedbackIssue.confirm');
       byId('feedbackIssueSubmit').disabled = !authorized || busy || draftId === null;
       byId('feedbackIssueClose').disabled = issueBusy;
@@ -132,7 +141,7 @@
         if (ticket !== revision) return;
         const result = await response.json();
         if (ticket !== revision) return;
-        if (response.status === 403) { clear(); onDenied({ code: '42501' }); return; }
+        if (response.status === 403) { denied({ code: '42501' }); return; }
         if (!response.ok) { issueMessage = `feedbackIssue.${errorKeys[result?.error] || 'failed'}`; return; }
         if (!Number.isInteger(result?.number) || result.number <= 0 || typeof result.reused !== 'boolean') throw new Error('Invalid issue result');
         byId('feedbackIssueDialog').close(); draftId = null;
@@ -140,7 +149,7 @@
         messageKey = result.reused ? 'feedbackIssue.reused' : 'feedbackIssue.created';
         const refreshed = await client.rpc('admin_list_feedback');
         if (ticket !== revision) return;
-        if (refreshed.error?.code === '42501') { clear(); onDenied(refreshed.error); return; }
+        if (refreshed.error?.code === '42501') { denied(refreshed.error); return; }
         if (refreshed.error || !Array.isArray(refreshed.data)) { messageKey = 'adminFeedback.reloadFailed'; return; }
         setRecords(refreshed.data);
       } catch { if (ticket === revision) { if (linked) messageKey = 'adminFeedback.reloadFailed'; else issueMessage = 'feedbackIssue.failed'; } }
@@ -163,13 +172,39 @@
         messageKey = 'adminFeedback.saved'; setRecords(refreshed.data);
       } catch (error) {
         if (ticket !== revision) return;
-        if (error?.code === '42501') { clear(); onDenied(error); return; }
+        if (error?.code === '42501') { denied(error); return; }
         messageKey = error?.message === 'feedback_not_found' ? 'adminFeedback.notFound'
           : error?.message === 'invalid_feedback_batch' ? 'adminFeedback.invalidBatch'
           : saved ? 'adminFeedback.reloadFailed' : 'adminFeedback.updateFailed';
       } finally { if (ticket === revision) { busy = false; render(); } }
     }
+    function denied(error) { clear(); messageKey = 'admin.denied'; buttons(); onDenied(error); }
+    async function open() {
+      if (!active || !authorized || loaded || loading) return;
+      const ticket = loadRevision; loading = true; messageKey = 'shell.loading'; buttons();
+      try {
+        const result = await client.rpc('admin_list_feedback');
+        if (ticket !== loadRevision) return;
+        if (result.error || !Array.isArray(result.data)) throw result.error || new Error('Invalid feedback');
+        loaded = true; messageKey = ''; setRecords(result.data);
+      } catch (error) {
+        if (ticket !== loadRevision) return;
+        if (error?.code === '42501') denied(error);
+        else { messageKey = 'admin.loadFailed'; buttons(); }
+      } finally { if (ticket === loadRevision) loading = false; }
+    }
+    function setSession(session, allowed) {
+      loadRevision++; loaded = false; loading = false; clear(); authorized = Boolean(session?.user && allowed); render();
+    }
+    function dispose() {
+      active = false; setSession(null, false);
+      for (const id of ['adminFeedbackIssue', 'feedbackIssueClose', 'adminFeedbackSaveNote',
+        ...Object.keys(actions).map(action => `adminFeedback${action}`)]) byId(id).onclick = null;
+      for (const id of ['Status', 'Type', 'Priority']) byId(`adminFeedback${id}`).onchange = null;
+      byId('feedbackIssueForm').onsubmit = null; byId('feedbackIssueDialog').oncancel = null;
+    }
     function initialize() {
+      if (active) return; active = true;
       byId('adminFeedbackIssue').onclick = openIssue;
       byId('feedbackIssueForm').onsubmit = event => { event.preventDefault(); return createIssue(); };
       byId('feedbackIssueClose').onclick = () => { if (!issueBusy) byId('feedbackIssueDialog').close(); };
@@ -183,7 +218,7 @@
       };
       render();
     }
-    return { initialize, setRecords, render, clear };
+    return { id: 'feedback', title: t('feedback.title'), initialize, open, setSession, dispose, setRecords, render, clear };
   }
   return { createFeedbackAdmin };
 });

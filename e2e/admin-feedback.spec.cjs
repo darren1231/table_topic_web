@@ -1,7 +1,5 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const { test, expect } = require('./fixtures.cjs');
-const messages = locale => JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', `${locale}.json`), 'utf8')).messages;
+const messages = () => require('../public/admin/text.js');
 const payload = '<img src=x onerror=alert(1)> " onmouseover="x';
 const initial = [
   { id: 41, user_id: 'fake-a', email: 'alice@example.invalid', type: 'bug', status: 'new', priority: null,
@@ -15,6 +13,7 @@ const initial = [
 
 function setup(sandbox) {
   let records = structuredClone(initial);
+  sandbox.mockRpc('am_i_admin', true);
   sandbox.mockRpc('admin_list_ai_usage', []); sandbox.mockRpc('admin_list_tokens', []);
   sandbox.handleRpc('admin_list_feedback', () => ({ body: records }));
   sandbox.handleRpc('admin_update_feedback', request => {
@@ -30,8 +29,7 @@ function setup(sandbox) {
 }
 
 async function openAdmin(page) {
-  await page.goto('/admin'); await expect(page.locator('#adminData')).toBeVisible();
-  await page.locator('#adminLanguage').selectOption('en-US');
+  await page.goto('/admin#feedback'); await expect(page.locator('#adminData')).toBeVisible();
 }
 const row = (page, id) => page.locator('#adminFeedbackRows tr').filter({ has: page.getByText(`#${id}`, { exact: true }) });
 
@@ -102,22 +100,16 @@ test('admin update errors preserve notes and show fixed messages for missing rec
   }
 });
 
-test('feedback section translates in four languages and denied feedback permissions hide all private data', async ({ signedInPage: page, sandbox }) => {
-  setup(sandbox); await openAdmin(page); await row(page, 41).locator('button').click();
-  for (const locale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
-    const m = messages(locale); await page.locator('#adminLanguage').selectOption(locale);
-    await expect(page.locator('#adminFeedbackTitle')).toHaveText(m['feedback.title']);
-    await expect(page.locator('#adminFeedbackUrgent')).toHaveText(m['adminFeedback.markUrgent']);
-    await expect(page.locator('#adminFeedbackSaveNote')).toHaveText(m['adminFeedback.saveNote']);
-    await expect(page.locator('#adminFeedbackIssueHint')).toHaveText(m['feedbackIssue.openHint']);
-    await expect(page.locator('#adminFeedbackSection')).not.toContainText('adminFeedback.');
-  }
+test('feedback panel is Chinese and an RPC failure does not block another panel', async ({ signedInPage: page, sandbox }) => {
+  setup(sandbox); await openAdmin(page);
+  await expect(page.locator('#adminLanguage')).toHaveCount(0);
+  await expect(page.locator('#adminFeedbackTitle')).toHaveText(messages()['feedback.title']);
   sandbox.mockRpc('admin_list_feedback', { code: '42501', message: 'Admin access required' }, 403);
   sandbox.allowConsoleError(/Failed to load resource/);
-  await page.locator('#adminRefresh').click();
-  await expect(page.locator('#adminStatus')).toHaveText(messages('ar')['admin.denied']);
-  await expect(page.locator('#adminData')).not.toBeVisible();
+  await page.reload(); await expect(page.locator('#adminFeedbackMessage')).toHaveText(messages()['admin.denied']);
   await expect(page.locator('#adminFeedbackRows tr')).toHaveCount(0);
-  await expect(page.locator('#adminFeedbackBody')).toHaveText('');
-  await expect(page.locator('#adminFeedbackNote')).toHaveValue('');
+  sandbox.mockRpc('admin_list_ai_usage', []);
+  await page.locator('#adminBack').click(); await page.locator('a[href="#usage"]').click();
+  await expect(page.locator('#adminPanel-usage')).toBeVisible();
+  await expect(page.locator('#adminCalls')).toHaveText('0');
 });

@@ -1,25 +1,23 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const { test, expect } = require('./fixtures.cjs');
 const { DISCLAIMER } = require('../public/feedback-issue-draft.js');
-const messages = locale => JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', `${locale}.json`), 'utf8')).messages;
+const messages = () => require('../public/admin/text.js');
 const report = { id: 51, user_id: 'FAKE-private-user', email: 'reporter@example.invalid', type: 'suggestion', status: 'triaged', priority: 'urgent',
   message: '@someone\n@org/team fixes #12\nA useful suggestion', created_at: '2026-11-13T01:00:00Z', admin_note: 'FAKE private admin note',
   context: { view: 'practice', userAgent: 'Fake browser', language: 'en-US', appVersion: '2.0.0', submittedAt: '2026-11-13T01:00:00Z' }, issue_number: null, issue_url: null };
 function setup(sandbox) {
+  sandbox.mockRpc('am_i_admin', true);
   sandbox.mockRpc('admin_list_ai_usage', []); sandbox.mockRpc('admin_list_tokens', []); sandbox.mockRpc('admin_list_feedback', [report]);
 }
 async function openDraft(page) {
-  await page.goto('/admin'); await expect(page.locator('#adminData')).toBeVisible();
-  await page.locator('#adminLanguage').selectOption('en-US');
+  await page.goto('/admin#feedback'); await expect(page.locator('#adminData')).toBeVisible();
   await page.locator('#adminFeedbackRows button').click(); await page.locator('#adminFeedbackIssue').click();
   await expect(page.locator('#feedbackIssueDialog')).toBeVisible();
 }
 
-test('issue draft is editable in four languages, neutralizes mentions and requires explicit confirmation', async ({ signedInPage: page, sandbox }) => {
+test('Chinese issue draft is editable, neutralizes mentions and requires explicit confirmation', async ({ signedInPage: page, sandbox }) => {
   setup(sandbox); await openDraft(page); await page.locator('#feedbackIssueClose').click();
-  for (const locale of ['zh-TW', 'en-US', 'ja-JP', 'ar']) {
-    const m = messages(locale); await page.locator('#adminLanguage').selectOption(locale); await page.locator('#adminFeedbackIssue').click();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const m = messages(); await page.locator('#adminFeedbackIssue').click();
     await expect(page.locator('#feedbackIssueDialog .security-note')).toHaveText(m['feedbackIssue.publicWarning']);
     await expect(page.locator('#feedbackIssueSubmit')).toHaveText(m['feedbackIssue.confirm']);
     const body = await page.locator('#feedbackIssueBodyInput').inputValue();

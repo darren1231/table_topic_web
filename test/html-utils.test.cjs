@@ -23,10 +23,10 @@ test('safe URLs allow only absolute HTTP and HTTPS URLs', () => {
 });
 
 test('HTML utility is available before other scripts on both pages and app delegates escaping', () => {
-  for (const file of ['index.html', 'admin.html']) {
+  for (const file of ['index.html', 'admin/index.html']) {
     const html = fs.readFileSync(path.join(publicDir, file), 'utf8');
-    assert.ok(html.includes('src="html-utils.js"'));
-    assert.equal(html.match(/<script\b[^>]*src="([^"]+)"/)[1], 'html-utils.js');
+    assert.ok(html.includes(`src="${file.startsWith('admin/') ? '/' : ''}html-utils.js"`));
+    assert.equal(html.match(/<script\b[^>]*src="([^"]+)"/)[1], file.startsWith('admin/') ? '/html-utils.js' : 'html-utils.js');
   }
   const b = app({ signedIn: false });
   assert.equal(b.run('escapeHtml(`" onmouseover="x`)'), '&quot; onmouseover=&quot;x');
