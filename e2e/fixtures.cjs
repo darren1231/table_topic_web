@@ -52,7 +52,8 @@ const test = base.extend({
       if (url.hostname === '127.0.0.1') {
         if (!url.pathname.startsWith('/api/')) {
           if (route.request().resourceType() === 'document') {
-            const response = await route.fetch();
+            const response = await route.fetch({ maxRedirects: 0 });
+            if (response.status() >= 300 && response.status() < 400) return route.continue();
             // Cosmetic fonts are unnecessary for functional tests. Remove the links
             // before parsing, so no Google request is issued or silently allowed.
             const body = (await response.text()).replace(/<link\b[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^>]*>/g, '');

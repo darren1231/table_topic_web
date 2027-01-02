@@ -6,23 +6,33 @@ const { Element, publicDir } = require('./helpers/frontend.cjs');
 
 const records = [
   { id: 11, priority: null, status: 'new', type: 'bug', message: '😀'.repeat(45), created_at: '2026-11-13T01:00:00Z',
-    email: 'alice@example.invalid', context: { view: 'practice', userAgent: 'Fake browser', language: 'en-US', appVersion: '2.0.0', submittedAt: '2026-11-13T01:00:00Z' }, admin_note: 'Existing note', issue_url: null },
+    email: 'alice@example.invalid',
+    context: { view: 'practice',
+    userAgent: 'Fake browser',
+    language: 'en-US',
+    appVersion: '2.0.0',
+    submittedAt: '2026-11-13T01:00:00Z' },
+    admin_note: 'Existing note',
+    issue_url: null },
   { id: 12, priority: 'urgent', status: 'triaged', type: 'suggestion', message: 'A useful suggestion', created_at: '2026-11-12T01:00:00Z',
     email: 'bob@example.invalid', context: null, admin_note: '', issue_number: 9, issue_url: 'https://github.com/example/project/issues/9' },
 ];
 
 function fixture({ rpc, issueFetch } = {}) {
-  const html = fs.readFileSync(path.join(publicDir, 'admin.html'), 'utf8');
+  const html = fs.readFileSync(path.join(publicDir, 'admin/index.html'), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const calls = [], denied = [], issueCalls = [];
   const client = { auth: { getSession: async () => ({ data: { session: { user: { id: 'FAKE-admin' }, access_token: 'FAKE-admin-token' } } }) }, rpc: async (name, params) => {
     calls.push({ name, params });
     return rpc ? rpc(name, params) : { data: name === 'admin_list_feedback' ? structuredClone(records) : 1 };
   } };
-  const controller = require('../public/admin-feedback.js').createFeedbackAdmin({ client,
+  const controller = require('../public/admin/feedback.js').createFeedbackAdmin({ client,
     document: { getElementById: id => nodes.get(id), createElement: tag => new Element(tag) },
     t: key => key, getLocale: () => 'en-US', onDenied: error => denied.push(error),
-    fetch: async (url, init) => { issueCalls.push({ url, init }); return issueFetch ? issueFetch(url, init) : Response.json({ number: 42, url: 'https://github.com/example/project/issues/42', reused: false }); } });
+    fetch: async (url, init) => { issueCalls.push({ url, init });
+      return issueFetch ? issueFetch(url, init) : Response.json({ number: 42,
+    url: 'https://github.com/example/project/issues/42',
+    reused: false }); } });
   controller.initialize();
   return { nodes, calls, denied, issueCalls, controller, get: id => nodes.get(id) };
 }
@@ -206,15 +216,8 @@ test('permission revocation clears private feedback and failed refresh distingui
   await g.get('adminFeedbackSaveNote').onclick(); assert.equal(g.get('adminFeedbackMessage').textContent, 'adminFeedback.reloadFailed');
 });
 
-test('all feedback admin labels have complete translations in four languages', () => {
-  const html = fs.readFileSync(path.join(publicDir, 'admin.html'), 'utf8');
-  const source = fs.readFileSync(path.join(publicDir, 'admin-feedback.js'), 'utf8');
-  const keys = [...new Set([...html.matchAll(/data-admin-i18n="(adminFeedback\.[A-Za-z]+)"/g), ...source.matchAll(/'(adminFeedback\.[A-Za-z]+)'/g)].map(match => match[1]))];
-  keys.push(...['view', 'userAgent', 'language', 'appVersion', 'submittedAt'].map(key => `adminFeedback.${key}`));
-  const catalogs = ['zh-TW', 'en-US', 'ja-JP', 'ar'].map(locale => JSON.parse(fs.readFileSync(path.join(publicDir, 'locales', `${locale}.json`), 'utf8')).messages);
-  assert.ok(keys.length > 25);
-  for (const key of keys) for (let i = 0; i < catalogs.length; i++) {
-    assert.ok(catalogs[i][key]?.trim(), key);
-  }
-  for (const catalog of catalogs.slice(1)) assert.ok(keys.some(key => catalog[key] !== catalogs[0][key]));
+test('feedback admin labels come from the Chinese admin text table', () => {
+  const text = require('../public/admin/text.js');
+  const source = fs.readFileSync(path.join(publicDir, 'admin/feedback.js'), 'utf8');
+  for (const match of source.matchAll(/'(adminFeedback\.[A-Za-z]+)'/g)) assert.ok(text[match[1]], match[1]);
 });

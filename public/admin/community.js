@@ -3,6 +3,7 @@
   else root.CommunityAdminUI = factory();
 })(globalThis, function () {
   function createCommunityAdmin({ document, adapter, t }) {
+    let loaded = false;
     const $ = id => document.getElementById(id), cleanups = [], rowCleanups = [];
     let active = false, owner = null, authorized = false, revision = 0, rows = [], page = 0, busy = false, message = '';
     function render() {
@@ -29,7 +30,7 @@
     async function load(target = page) {
       if (!active || !authorized || busy) return;
       const ticket = revision; busy = true; message = 'community.loading'; render();
-      try { const result = await adapter.reports(target); if (ticket === revision && active) { rows = result; page = target; message = ''; } }
+      try { const result = await adapter.reports(target); if (ticket === revision && active) { rows = result; loaded = true; page = target; message = ''; } }
       catch (error) { if (ticket === revision && active) message = error.messageKey || 'community.network'; }
       finally { if (ticket === revision && active) { busy = false; render(); } }
     }
@@ -43,7 +44,7 @@
       finally { if (ticket === revision && active) { busy = false; render(); } }
     }
     function setSession(session, allowed) {
-      owner = session?.user?.id || null; authorized = Boolean(owner && allowed); revision++;
+      loaded = false; owner = session?.user?.id || null; authorized = Boolean(owner && allowed); revision++;
       rows = []; page = 0; busy = false; message = ''; render();
     }
     function initialize() {
@@ -59,7 +60,8 @@
       active = false; setSession(null, false);
       cleanups.splice(0).forEach(cleanup => cleanup()); rowCleanups.splice(0).forEach(cleanup => cleanup());
     }
-    return { initialize, dispose, setSession, render, load, hide: hidePost };
+    return { id: 'community', title: t('community.adminTitle'), initialize, dispose, setSession,
+      open: () => loaded ? undefined : load(), render, load, hide: hidePost };
   }
   return { createCommunityAdmin };
 });

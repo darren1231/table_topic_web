@@ -2,7 +2,39 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.AdminCreditUI = factory();
 })(globalThis, function () {
+  const numeric = value => (typeof value === 'number' || typeof value === 'string')
+    && String(value).trim() !== '' && Number.isFinite(Number(value));
+  function createCreditAdapter({ client }) {
+    async function rpc(name, args, valid) {
+      try {
+        const result = await client.rpc(name, args);
+        if (result.error) {
+          const key = result.error.code === '42501' ? 'denied'
+            : result.error.message === 'insufficient_ai_credit' ? 'insufficient' : 'failed';
+          throw new Error(`adminCredit.${key}`);
+        }
+        if (!valid(result.data)) throw new Error('adminCredit.failed');
+        return result.data;
+      } catch (error) {
+        if (['adminCredit.denied', 'adminCredit.insufficient'].includes(error.message)) throw error;
+        throw new Error('adminCredit.failed');
+      }
+    }
+    return {
+      list: () => rpc('admin_list_ai_credit', {}, data => Array.isArray(data) && data.every(row =>
+        row && typeof row.user_id === 'string' && (row.email === null || typeof row.email === 'string')
+        && ['spent', 'bonus_credit', 'base_credit', 'remaining'].every(key => numeric(row[key]))
+        && Number(row.spent) >= 0 && Number(row.base_credit) >= 0 && Number(row.remaining) >= 0)),
+      history: id => rpc('admin_list_ai_credit_adjustments', { p_user_id: id }, data => Array.isArray(data) && data.every(row =>
+        row && typeof row.id === 'string' && typeof row.reason === 'string' && numeric(row.credit_usd)
+        && typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at))
+        && [row.email, row.admin_email].every(value => value === null || typeof value === 'string'))),
+      adjust: (id, amount, reason) => rpc('admin_adjust_ai_credit', { p_user_id: id, p_credit_usd: amount, p_reason: reason },
+        data => data && typeof data.id === 'string' && numeric(data.remaining) && Number(data.remaining) >= 0),
+    };
+  }
   function createCreditAdmin({ document, adapter, t, confirm = message => globalThis.confirm(message), onDenied = () => {} }) {
+    let loaded = false;
     const $ = id => document.getElementById(id), cleanups = [], rowCleanups = [];
     let active = false, allowed = false, revision = 0, historyRevision = 0;
     let rows = [], history = [], selected = null, busy = false, historyBusy = false, message = '';
@@ -29,7 +61,7 @@
       }));
       $('adminCreditHistory').replaceChildren(...history.map(item => {
         const row = document.createElement('tr');
-        row.append(cell(new Date(item.created_at).toLocaleString()), cell(item.admin_email), cell(item.email),
+        row.append(cell(new Date(item.created_at).toLocaleString('zh-TW')), cell(item.admin_email), cell(item.email),
           cell(money(item.credit_usd)), cell(item.reason)); return row;
       }));
       $('adminCreditHistoryStatus').textContent = historyBusy ? t('adminCredit.loading') : '';
@@ -41,7 +73,7 @@
     async function load() {
       if (!active || !allowed || busy) return;
       const ticket = revision; busy = true; message = 'adminCredit.loading'; render();
-      try { const result = await adapter.list(); if (ticket === revision) { rows = result; message = ''; } }
+      try { const result = await adapter.list(); if (ticket === revision) { rows = result; loaded = true; message = ''; } }
       catch (error) { if (ticket === revision) fail(error); }
       finally { if (ticket === revision) { busy = false; render(); } }
     }
@@ -85,7 +117,7 @@
       } finally { if (ticket === revision) { busy = false; render(); } }
     }
     function setSession(session, authorized) {
-      ++revision; ++historyRevision; allowed = Boolean(session?.user && authorized);
+      loaded = false; ++revision; ++historyRevision; allowed = Boolean(session?.user && authorized);
       rows = []; history = []; selected = null; busy = false; historyBusy = false; message = '';
       $('adminCreditAmount').value = ''; $('adminCreditReason').value = ''; render();
     }
@@ -102,7 +134,8 @@
       active = false; setSession(null, false);
       cleanups.splice(0).forEach(fn => fn()); rowCleanups.splice(0).forEach(fn => fn());
     }
-    return { initialize, dispose, setSession, render, load, select, adjust };
+    return { id: 'credit', title: t('adminCredit.title'), initialize, dispose, setSession,
+      open: () => loaded ? undefined : load(), render, load, select, adjust };
   }
-  return { createCreditAdmin };
+  return { createCreditAdmin, createCreditAdapter };
 });

@@ -156,16 +156,17 @@ test('members page through summaries and authors can withdraw their own posts', 
   await expect(page.locator('#communityList [data-community-post]')).toHaveCount(0);
 });
 test('moderators load reports on demand and hide a reported post', async ({ signedInPage: page, sandbox }) => {
+  sandbox.mockRpc('am_i_admin', true);
   sandbox.mockRpc('admin_list_ai_usage', []); sandbox.mockRpc('admin_list_tokens', []); sandbox.mockRpc('admin_list_feedback', []);
   sandbox.mockRpc('admin_community_reports', [{ id, post_id: id, title: 'Reported post', reason: '<b>Personal details</b>',
     created_at: '2026-12-26T00:00:00Z', status: 'open' }]);
   sandbox.mockRpc('admin_community_hide', true);
-  await page.goto('/admin'); await page.locator('#adminLanguage').selectOption('en-US');
+  await page.goto('/admin');
   await expect(page.locator('#adminData')).toBeVisible();
   expect(sandbox.calls.filter(call => call.path.endsWith('/admin_community_reports'))).toHaveLength(0);
-  await page.locator('#communityAdminLoad').click();
+  await page.locator('a[href="#community"]').click();
   await expect(page.locator('#communityAdminRows')).toContainText('<b>Personal details</b>');
   await expect(page.locator('#communityAdminRows b')).toHaveCount(0);
   await page.locator('[data-community-hide]').click();
-  await expect(page.locator('#communityAdminMessage')).toHaveText('Post hidden');
+  await expect(page.locator('#communityAdminMessage')).toHaveText(require('../public/admin/text.js')['community.hidden']);
 });

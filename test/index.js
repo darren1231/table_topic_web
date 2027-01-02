@@ -78,3 +78,8 @@ test('test environment can query an in-memory PostgreSQL database', async () => 
     await database.close();
   }
 });
+
+require('./admin-shell.test.cjs');
+require('./admin-text.test.cjs');
+require('./admin-check-sql.test.cjs');
+require('./admin-panels.test.cjs');
