@@ -474,3 +474,22 @@ test('Vercel entry exports a POST Web handler returning a Response', async () =>
   assert.ok(response instanceof Response);
   assert.equal(response.status, 405);
 });
+test('segmented translations keep one upstream call and accounting before segment validation', async () => {
+  const result = { ...translationFixture.result, variants: translationFixture.result.variants.map(variant => ({
+    ...variant, segments: [{ source: translationFixture.request.text, target: variant.text }],
+  })) };
+  const f = fixture({ openaiBody: { output_text: JSON.stringify(result), usage } });
+  const response = await f.run(request(translationFixture.request));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).translation, result);
+  assert.equal(aiCalls(f).length, 1); assert.equal(aiCalls(f)[0].body.max_output_tokens, 8000);
+  assert.deepEqual(aiCalls(f)[0].body.text.format.schema.properties.variants.items.properties.segments.items.required,
+    ['source', 'target']);
+  assert.equal(records(f).length, 1); assert.equal(records(f)[0].body.p_kind, 'translation');
+  const invalid = { ...result, variants: [{ ...result.variants[0], segments: [] }, ...result.variants.slice(1)] };
+  const bad = fixture({ openaiBody: { output_text: JSON.stringify(invalid), usage } });
+  const rejected = await bad.run(request(translationFixture.request));
+  assert.equal(rejected.status, 502);
+  assert.deepEqual(await rejected.json(), { error: 'invalid_translation_result' });
+  assert.equal(records(bad).length, 1); assert.equal(records(bad)[0].body.p_status, 'success');
+});

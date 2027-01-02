@@ -547,11 +547,14 @@ function initTranslate() {
       }
     },
     addReviewCard: card => practiceRepository.addReviewCard(card),
-    restoreReviewCard: id => practiceRepository.restoreReviewCard(id),
+    restoreReviewCard: id => reviewController.restoreCards([id]),
+    trashReviewCard: id => reviewController.trashCards([id]),
+    getReviewCards: () => practiceRepository.getReadOnlySnapshot().reviewCards,
+    confirm: message => window.confirm(message), onReviewChanged: reviewController.refreshBadge,
     t, getLocale: () => state.language,
     getOwner: () => window.tableTopicsCloud?.getUserId?.() || null,
     onSignIn: () => $('#accountButton').click(), onCreditExhausted: () => tokenController.open(),
-    storage: localStorage, makeId, authEvents: window,
+    storage: localStorage, authEvents: window,
     playTexts: speechController.playTexts, stopAll: speechController.stopAll,
     copyText: navigator.clipboard?.writeText ? text => navigator.clipboard.writeText(text) : null,
   });

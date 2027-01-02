@@ -38,8 +38,8 @@ test('home translation entry saves a Japanese card that can be reviewed and flip
   await expect(page.locator('#translateResults')).toContainText('正式');
   await expect(page.locator('#translateResults')).toContainText(variants[0].text);
   await capture(page, testInfo, 'translation-results');
-  await page.locator('#translateResults [data-add-style="formal"]').click();
-  await expect(page.locator('#translateResults')).toContainText('已加入複習');
+  await page.locator('#translateResults [data-segment-style="formal"]').check();
+  await expect(page.locator('#translateResults [data-segment-style="formal"]')).toBeChecked();
   const saved = await page.evaluate(() => practiceRepository.getSnapshot());
   expect(saved.reviewCards).toHaveLength(1);
   expect(saved.reviewCards[0]).toMatchObject({ sourceType: 'translation', language: 'ja-JP',
@@ -47,9 +47,12 @@ test('home translation entry saves a Japanese card that can be reviewed and flip
   expect(saved.apiUsage[0]).toMatchObject({ kind: 'translation', estimatedCost: 0.002 });
   await page.locator('#reviewNavButton').click();
   await expect(page.locator('#reviewSession')).toContainText('日本語');
+  await expect(page.locator('#reviewSession .review-prompt')).toHaveText('明日までに確認してください。');
+  await expect(page.locator('#reviewSession .review-answer')).toHaveCount(0);
   await expect(page.locator('#reviewLibrary .translation-source-badge')).toHaveText('翻譯');
   await expect(page.locator('#reviewLibrary .language-count')).toContainText('日本語');
   await page.locator('#revealAnswerButton').click();
+  await expect(page.locator('#reviewSession .review-answer')).toContainText(variants[0].text);
   await expect(page.locator('#reviewSession')).toContainText(variants[0].note);
   await expect(page.locator('#reviewSession')).toContainText('正式');
   await capture(page, testInfo, 'review-card');
@@ -121,4 +124,36 @@ test('every translation can be listened to, stopped and copied independently', a
   }
   expect(await page.evaluate(() => window.translationPlayed)).toEqual(variants.map(v => [v.text, 'ja-JP']));
   expect(await page.evaluate(() => window.translationCopied)).toEqual(variants.map(v => v.text));
+});
+
+test('selecting two semantic segments adds two new cards and persists selection after reload', async ({ signedInPage: page, sandbox }) => {
+  const translation = response('en-US');
+  translation.translation.variants = [
+    { style: 'formal', text: 'Please wait. Thank you.', note: 'Polite.', segments: [
+      { source: '請稍候。', target: 'Please wait.' }, { source: '謝謝。', target: 'Thank you.' }] },
+    { style: 'conversational', text: 'Hang on. Thanks.', note: 'Casual.', segments: [
+      { source: '請稍候。', target: 'Hang on.' }, { source: '謝謝。', target: 'Thanks.' }] },
+    { style: 'concise', text: 'Wait, thanks.', note: 'Brief.', segments: [
+      { source: '請稍候。謝謝。', target: 'Wait, thanks.' }] },
+  ];
+  sandbox.handleApi('respond', () => ({ body: translation }));
+  await page.locator('#translateEntry').click();
+  await page.locator('#translateText').fill('請稍候。謝謝。');
+  await page.locator('#translateTarget').selectOption('en-US');
+  await page.locator('#translateButton').click();
+  const boxes = page.locator('[data-segment-style="formal"]');
+  await expect(boxes).toHaveCount(2);
+  await expect(boxes.nth(0)).not.toBeChecked(); await expect(boxes.nth(1)).not.toBeChecked();
+  await boxes.nth(0).check(); await boxes.nth(1).check();
+  await page.reload();
+  await page.locator('#translateText').fill('請稍候。謝謝。');
+  await page.locator('#translateButton').click();
+  await expect(boxes.nth(0)).toBeChecked(); await expect(boxes.nth(1)).toBeChecked();
+  const saved = await page.evaluate(() => practiceRepository.getSnapshot());
+  expect(saved.reviewCards).toHaveLength(2);
+  expect(saved.reviewCards.map(c => [c.before, c.after, c.introducedAt, c.dueAt])).toEqual([
+    ['請稍候。', 'Please wait.', null, null], ['謝謝。', 'Thank you.', null, null],
+  ]);
+  await page.locator('#reviewNavButton').click();
+  await expect(page.locator('#reviewCountNew')).toHaveText('2');
 });

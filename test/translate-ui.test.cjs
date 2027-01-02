@@ -119,36 +119,6 @@ test('sign-in and exhausted-credit failures preserve input and expose their acti
   credit.controller.dispose();
 });
 
-test('save failure can retry without another AI request and trashed duplicates offer restore', async () => {
-  let fail = true, mode = 'error';
-  const f = setup({ translate: async value => { f.calls.push(value); return { translation: result, usage: {}, cost: 0 }; },
-    addReviewCard: async card => {
-      f.saved.push(card);
-      if (fail) { fail = false; throw new Error('storage failed'); }
-      return mode === 'trashed' ? { status: 'trashed', card: { ...card, id: 'trash-id' } }
-        : { status: 'duplicate', card };
-    } });
-  f.elements.translateText.value = 'Hello';
-  f.controller.initialize();
-  f.elements.translateButton.emit('click');
-  await new Promise(resolve => setImmediate(resolve));
-  f.elements.translateResults.emit('click', { target: { dataset: { addStyle: 'formal' } } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(f.calls.length, 1);
-  f.elements.translateResults.emit('click', { target: { dataset: { addStyle: 'formal' } } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(f.calls.length, 1);
-  assert.match(f.elements.translateResults.innerHTML, /translation\.duplicate/);
-  mode = 'trashed';
-  f.elements.translateResults.emit('click', { target: { dataset: { addStyle: 'conversational' } } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(f.controller.getState().saving, []);
-  f.elements.translateResults.emit('click', { target: { dataset: { restoreId: 'trash-id', saveStyle: 'conversational' } } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(f.restored, ['trash-id']);
-  assert.match(f.elements.translateResults.innerHTML, /translation\.restored/);
-  f.controller.dispose();
-});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 test('translation cards play only their text, stop, copy, and release timers on disposal', async () => {
   const played = [], copied = [], timers = new Map();
@@ -246,4 +216,148 @@ test('repeated copy clicks share one pending operation and cannot orphan feedbac
   click(); click(); assert.equal(calls, 1);
   finish(); await tick(); assert.equal(timers.size, 1);
   f.controller.dispose(); assert.equal(timers.size, 0);
+});
+
+const { create } = require('../public/practice-repository.js');
+function segmentFixture(overrides = {}) {
+  let raw = JSON.stringify({ history: [] }), fail = false;
+  const repository = create({ load: () => JSON.parse(raw), readRaw: () => raw,
+    write: value => { if (fail) throw Error('quota'); raw = value; } });
+  const f = setup({
+    getReviewCards: () => repository.getSnapshot().reviewCards,
+    addReviewCard: card => repository.addReviewCard(card),
+    restoreReviewCard: id => repository.restoreReviewCard(id),
+    trashReviewCard: id => repository.trashCards([id]),
+    confirm: () => true,
+    ...overrides,
+  });
+  f.controller.initialize(); f.elements.translateText.value = 'Hello';
+  const toggle = async (checked, style = 'formal', index = 0) => {
+    f.elements.translateResults.emit('change', { target: { checked, dataset: { segmentStyle: style, segmentIndex: String(index) } } });
+    await tick();
+  };
+  return { ...f, repository, toggle, fail: value => { fail = value; }, raw: () => JSON.parse(raw) };
+}
+test('segments start unchecked, commit as new cards, deduplicate, trash and restore through repository', async () => {
+  const f = segmentFixture();
+  f.elements.translateButton.emit('click'); await tick();
+  assert.match(f.elements.translateResults.innerHTML, /type="checkbox"/);
+  assert.doesNotMatch(f.elements.translateResults.innerHTML, / checked/);
+  await f.toggle(true); await f.toggle(true);
+  let cards = f.repository.getSnapshot().reviewCards;
+  assert.equal(cards.length, 1); assert.equal(cards[0].introducedAt, null); assert.equal(cards[0].dueAt, null);
+  assert.equal(cards[0].before, 'Hello'); assert.equal(cards[0].after, 'Formal');
+  await f.toggle(false); assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+  await f.toggle(true); assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'active');
+  f.elements.translateButton.emit('click'); await tick();
+  assert.match(f.elements.translateResults.innerHTML, / checked/);
+  assert.equal(f.repository.getSnapshot().reviewCards.length, 1);
+  f.controller.dispose(); await f.toggle(false);
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'active');
+});
+test('reviewed cards require confirmation and failed commits preserve storage and checkbox state', async () => {
+  let allow = false, confirmations = 0;
+  const f = segmentFixture({ confirm: () => { confirmations++; return allow; } });
+  f.elements.translateButton.emit('click'); await tick(); await f.toggle(true);
+  const id = f.repository.getSnapshot().reviewCards[0].id;
+  f.repository.rateCard(id, 'good');
+  await f.toggle(false);
+  assert.equal(confirmations, 1); assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'active');
+  allow = true; f.fail(true);
+  const before = f.raw(); await f.toggle(false);
+  assert.deepEqual(f.raw(), before); assert.deepEqual(f.repository.getSnapshot().reviewCards, before.reviewCards);
+  assert.match(f.elements.translateResults.innerHTML, /translation.error.save/);
+  assert.match(f.elements.translateResults.innerHTML, / checked/);
+  f.fail(false); await f.toggle(false);
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+  f.controller.dispose();
+});
+test('failed additions and restores show failure without changing the committed selection', async () => {
+  const f = segmentFixture();
+  f.elements.translateButton.emit('click'); await tick();
+  f.fail(true); await f.toggle(true);
+  assert.equal(f.repository.getSnapshot().reviewCards.length, 0);
+  assert.doesNotMatch(f.elements.translateResults.innerHTML, / checked/);
+  assert.match(f.elements.translateResults.innerHTML, /translation.error.save/);
+  f.fail(false); await f.toggle(true); await f.toggle(false);
+  f.fail(true); await f.toggle(true);
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'trashed');
+  assert.doesNotMatch(f.elements.translateResults.innerHTML, / checked/);
+  f.fail(false); await f.toggle(true);
+  assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'active');
+  f.controller.dispose();
+});
+test('stale selection completions cannot change a new request, account or disposed controller', async () => {
+  for (const reset of ['translate', 'account', 'dispose']) {
+    let reject, requests = 0;
+    const f = segmentFixture({ addReviewCard: () => {
+      requests++; return new Promise((resolve, no) => { reject = no; });
+    } });
+    f.elements.translateButton.emit('click'); await tick();
+    await f.toggle(true); await f.toggle(true);
+    assert.equal(requests, 1);
+    if (reset === 'translate') { f.elements.translateButton.emit('click'); await tick(); }
+    if (reset === 'account') f.setOwner('user-b');
+    if (reset === 'dispose') f.controller.dispose();
+    const before = f.elements.translateResults.innerHTML;
+    reject(Error('old storage failure')); await tick();
+    assert.equal(f.elements.translateResults.innerHTML, before);
+    assert.deepEqual(f.controller.getState().saving, []);
+    f.controller.dispose();
+  }
+});
+test('pending confirmation cannot trash cards after a new translation, account change or disposal', async () => {
+  for (const reset of ['translate', 'account', 'dispose']) {
+    let accept;
+    const f = segmentFixture({ confirm: () => new Promise(resolve => { accept = resolve; }) });
+    f.elements.translateButton.emit('click'); await tick(); await f.toggle(true);
+    const id = f.repository.getSnapshot().reviewCards[0].id;
+    f.repository.rateCard(id, 'good'); await f.toggle(false);
+    if (reset === 'translate') { f.elements.translateButton.emit('click'); await tick(); }
+    if (reset === 'account') f.setOwner('user-b');
+    if (reset === 'dispose') f.controller.dispose();
+    accept(true); await tick();
+    assert.equal(f.repository.getSnapshot().reviewCards[0].status, 'active');
+    f.controller.dispose();
+  }
+});
+test('independent segment operations preserve old cards and respect the daily new-card limit', async () => {
+  const multi = { ...result, variants: result.variants.map(v => ({ ...v, segments: [
+    { source: 'First', target: `${v.text} one` }, { source: 'Second', target: `${v.text} two` }] })) };
+  const f = segmentFixture({ translate: async () => ({ translation: multi }) });
+  const old = { id: 'old-whole-card', sourceType: 'translation', language: 'en-US', translationStyle: 'formal',
+    before: 'First Second', after: 'Formal one Formal two', status: 'active', dueAt: '2026-01-01T00:00:00Z' };
+  f.repository.addReviewCard(old);
+  f.elements.translateText.value = 'First Second';
+  f.elements.translateButton.emit('click'); await tick();
+  await Promise.all([f.toggle(true, 'formal', 0), f.toggle(true, 'formal', 1)]);
+  const cards = f.repository.getSnapshot().reviewCards;
+  assert.deepEqual(cards[0], old); assert.equal(cards.length, 3);
+  assert.deepEqual(cards.slice(1).map(c => [c.before, c.after, c.segmentIndex, c.segmentCount]),
+    [['First', 'Formal one', 0, 2], ['Second', 'Formal two', 1, 2]]);
+  const queue = require('../public/review-cards.js').todaysNewCards(cards, { newCardsPerDay: 1 });
+  assert.equal(queue.length, 1); assert.equal(queue[0].introducedAt, null);
+  f.controller.dispose();
+});
+test('content duplicates use the existing card identity, including trash restore', async () => {
+  const f = segmentFixture();
+  const existing = { id: 'different-id', sourceType: 'translation', language: 'en-US', translationStyle: 'formal',
+    before: ' Hello ', after: 'Formal', status: 'trashed', dueAt: '2026-01-01T00:00:00Z' };
+  f.repository.addReviewCard(existing);
+  f.elements.translateButton.emit('click'); await tick(); await f.toggle(true);
+  const cards = f.repository.getSnapshot().reviewCards;
+  assert.equal(cards.length, 1); assert.equal(cards[0].id, 'different-id'); assert.equal(cards[0].status, 'active');
+  assert.equal(cards[0].dueAt, existing.dueAt);
+  f.controller.dispose();
+});
+test('successful stale add outcomes cannot restore another card or publish stale success', async () => {
+  let finish, restores = 0, updates = 0;
+  const f = segmentFixture({ addReviewCard: () => new Promise(resolve => { finish = resolve; }),
+    restoreReviewCard: () => { restores++; }, onReviewChanged: () => { updates++; } });
+  f.elements.translateButton.emit('click'); await tick(); await f.toggle(true);
+  f.elements.translateButton.emit('click'); await tick();
+  finish({ status: 'trashed', card: { id: 'old' } }); await tick();
+  assert.equal(restores, 0); assert.equal(updates, 0);
+  assert.doesNotMatch(f.elements.translateResults.innerHTML, / checked/);
+  f.controller.dispose();
 });
