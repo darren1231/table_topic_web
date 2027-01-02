@@ -9,8 +9,9 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
 
-  function createTranslateController({ document, translate, addReviewCard, restoreReviewCard,
-    t, getLocale, getOwner, onSignIn, onCreditExhausted, storage, makeId, now = () => new Date().toISOString(),
+  function createTranslateController({ document, translate, addReviewCard, restoreReviewCard, trashReviewCard,
+    getReviewCards = () => [], confirm, onReviewChanged,
+    t, getLocale, getOwner, onSignIn, onCreditExhausted, storage, now = () => new Date().toISOString(),
     authEvents, playTexts, stopAll, copyText,
     setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout }) {
     const elements = {
@@ -55,22 +56,17 @@
       }
       elements.results.innerHTML = result.variants.map(variant => {
         const style = variant.style;
-        const saved = saveStates.get(style);
-        const pending = saving.has(style);
-        const restoring = saved?.kind === 'trashed';
-        const buttonLabel = pending ? 'translation.saving'
-          : ['added', 'restored'].includes(saved?.kind) ? 'translation.added' : 'translation.addReview';
-        const button = restoring
-          ? `<button type="button" data-restore-id="${escapeHtml(saved.cardId)}"
-              data-save-style="${style}" ${pending ? 'disabled' : ''}>
-              ${escapeHtml(t(pending ? 'translation.saving' : 'translation.restore'))}</button>`
-          : `<button type="button" data-add-style="${style}"
-              ${pending || ['added', 'duplicate', 'restored'].includes(saved?.kind) ? 'disabled' : ''}>
-              ${escapeHtml(t(buttonLabel))}</button>`;
-        const status = saved?.kind === 'error' || saved?.error
-          ? `<p class="translation-save-error">${escapeHtml(t('translation.error.save'))}</p>`
-          : saved?.kind === 'duplicate' ? `<p>${escapeHtml(t('translation.duplicate'))}</p>`
-            : saved?.kind === 'restored' ? `<p>${escapeHtml(t('translation.restored'))}</p>` : '';
+        const segments = variant.drafts.map((draft, index) => {
+          const key = `${style}:${index}`, card = findCard(draft);
+          const checked = card && card.status !== 'trashed';
+          const pending = saving.has(key), failed = saveStates.get(key) === 'error';
+          return `<li><label class="translation-segment">
+            <input type="checkbox" data-segment-style="${style}" data-segment-index="${index}"
+              ${checked ? 'checked' : ''} ${pending ? 'disabled' : ''}>
+            <span><span class="translation-segment-source" dir="auto">${escapeHtml(draft.before)}</span>
+              <span class="translation-segment-target" dir="auto">${escapeHtml(draft.after)}</span></span>
+            </label>${failed ? `<p role="alert">${escapeHtml(t('translation.error.save'))}</p>` : ''}</li>`;
+        }).join('');
         return `<article class="translation-result-card" data-translation-style="${style}">
           <h2>${escapeHtml(t(`translation.style.${style}`))}</h2>
           <p class="translation-result-text">${escapeHtml(variant.text)}</p>
@@ -79,7 +75,9 @@
             ${escapeHtml(t(playing === style ? 'translation.stop' : 'translation.listen'))}</button>
           <button type="button" data-copy-style="${style}">${escapeHtml(t('translation.copy'))}</button>
           <p role="status">${escapeHtml(copyStates.has(style) ? t(copyStates.get(style)) : '')}</p>
-          ${button}${status}
+          <h3>${escapeHtml(t('translation.addReview'))}</h3>
+          <p>${escapeHtml(t('translation.segmentHelp'))}</p>
+          <ul class="translation-segments">${segments}</ul>
         </article>`;
       }).join('');
     }
@@ -129,12 +127,14 @@
       const requestRevision = ++revision;
       const explanationLocale = getLocale();
       phase = 'loading'; result = null; errorKey = ''; showSignIn = false; showCredits = false;
-      saveStates.clear(); render();
+      saveStates.clear(); saving.clear(); render();
       try {
         const response = await translate({ text, targetLanguage, explanationLocale }, requestOwner);
         if (requestRevision !== revision || requestOwner !== getOwner()) return;
         const translation = TranslationCoach.validateResult(response?.translation, targetLanguage);
-        result = { text, targetLanguage, explanationLocale, owner: requestOwner, variants: translation.variants };
+        result = { text, targetLanguage, explanationLocale, owner: requestOwner, variants: translation.variants.map(variant => ({
+          ...variant, drafts: TranslationCoach.createSegmentDrafts({ sourceText: text, variant, targetLanguage, explanationLocale }),
+        })) };
         phase = 'ready';
       } catch (error) {
         if (requestRevision !== revision || requestOwner !== getOwner()) return;
@@ -148,49 +148,45 @@
       render();
     }
 
-    function makeCard(variant) {
-      const createdAt = now();
-      return {
-        ...TranslationCoach.createCardDraft({ sourceText: result.text, variant,
-          targetLanguage: result.targetLanguage, explanationLocale: result.explanationLocale, makeId }),
-        createdAt, updatedAt: createdAt, dueAt: createdAt, status: 'active', tags: [], intervalDays: 0,
-        easeFactor: 2.3, repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null,
-      };
+    function findCard(draft) {
+      const text = value => String(value || '').trim().normalize('NFC');
+      return getReviewCards().find(card => card.id === draft.id || card.sourceType === 'translation'
+        && card.language === draft.language && card.translationStyle === draft.translationStyle
+        && text(card.before) === text(draft.before) && text(card.after) === text(draft.after));
     }
 
-    async function save(style) {
-      if (!result || result.owner !== getOwner() || saving.has(style)) return;
-      const variant = result.variants.find(item => item.style === style);
-      if (!variant || ['added', 'duplicate'].includes(saveStates.get(style)?.kind)) return;
-      const requestRevision = revision;
-      saving.add(style); render();
+    async function toggleSegment(input) {
+      if (!initialized || !result || result.owner !== getOwner()) return;
+      const style = input.dataset?.segmentStyle, index = Number(input.dataset?.segmentIndex);
+      const draft = result.variants.find(item => item.style === style)?.drafts[index];
+      const key = `${style}:${index}`;
+      if (!draft || saving.has(key)) return;
+      const selected = input.checked, card = findCard(draft);
+      if (!selected && !card || selected && card && card.status !== 'trashed') { renderResults(); return; }
+      const requestRevision = revision, requestOwner = result.owner;
+      const current = () => initialized && requestRevision === revision && requestOwner === getOwner();
+      saving.add(key); saveStates.delete(key); renderResults();
       try {
-        const outcome = await addReviewCard(makeCard(variant));
-        if (requestRevision !== revision || result?.owner !== getOwner()) return;
-        if (outcome?.status === 'trashed') {
-          saveStates.set(style, { kind: 'trashed', cardId: outcome.card.id });
-        } else if (outcome?.status === 'duplicate') saveStates.set(style, { kind: 'duplicate' });
-        else saveStates.set(style, { kind: 'added' });
+        if (!selected) {
+          if (card.repetitions > 0 && !await confirm(t('translation.confirmTrash'))) return;
+          if (!current()) return;
+          await trashReviewCard(card.id);
+        } else if (card?.status === 'trashed') {
+          await restoreReviewCard(card.id);
+        } else {
+          const createdAt = now();
+          const outcome = await addReviewCard({ ...draft,
+            createdAt, updatedAt: createdAt, introducedAt: null, dueAt: null, status: 'active', tags: [], intervalDays: 0,
+            easeFactor: 2.3, repetitions: 0, lapses: 0, lastRating: null, lastReviewedAt: null,
+          });
+          if (!current()) return;
+          if (outcome?.status === 'trashed') await restoreReviewCard(outcome.card.id);
+        }
+        if (current()) onReviewChanged?.();
       } catch {
-        if (requestRevision === revision) saveStates.set(style, { kind: 'error' });
+        if (current()) saveStates.set(key, 'error');
       } finally {
-        saving.delete(style);
-        render();
-      }
-    }
-
-    async function restore(style, id) {
-      if (!result || result.owner !== getOwner() || saving.has(style) || !restoreReviewCard) return;
-      const requestRevision = revision;
-      saving.add(style); render();
-      try {
-        const outcome = await restoreReviewCard(id);
-        if (requestRevision !== revision || result?.owner !== getOwner()) return;
-        saveStates.set(style, { kind: outcome?.status === 'restored' ? 'restored' : 'added' });
-      } catch {
-        if (requestRevision === revision) saveStates.set(style, { kind: 'trashed', cardId: id, error: true });
-      } finally {
-        saving.delete(style); render();
+        if (current()) { saving.delete(key); renderResults(); }
       }
     }
 
@@ -242,12 +238,9 @@
       renderResults();
     }
     function handleResultsClick(event) {
-      const target = event.target?.closest?.('[data-add-style], [data-restore-id], [data-listen-style], [data-copy-style]') || event.target;
+      const target = event.target?.closest?.('[data-listen-style], [data-copy-style]') || event.target;
       if (target?.dataset?.listenStyle) { listenTo(target.dataset.listenStyle); return; }
-      if (target?.dataset?.copyStyle) { void copy(target.dataset.copyStyle); return; }
-      const style = target?.dataset?.addStyle || target?.dataset?.saveStyle;
-      if (target?.dataset?.restoreId) void restore(style, target.dataset.restoreId);
-      else if (style) void save(style);
+      if (target?.dataset?.copyStyle) void copy(target.dataset.copyStyle);
     }
 
     return {
@@ -268,6 +261,9 @@
         });
         listen(elements.button, 'click', () => { void submit(); });
         listen(elements.results, 'click', handleResultsClick);
+        listen(elements.results, 'change', event => {
+          if (event.target?.dataset?.segmentStyle) void toggleSegment(event.target);
+        });
         listen(elements.signIn, 'click', onSignIn);
         listen(elements.credits, 'click', onCreditExhausted);
         if (authEvents) listen(authEvents, 'tabletopics:auth', handleOwnerChange);
